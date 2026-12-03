@@ -99,7 +99,7 @@ Posts should read like Terry's WeChat essays (canonical example: [《AI 正在�
 - **Fewer stacked citation links.** Don't pile inline links to every announcement, HN thread, and docs page. One primary source is enough in the body when needed; the post **must** still end with a single `[阅读原文](url)` pointing at the original.
 - **Quiet one-sentence ending.** Close with one understated sentence that lands the change — not a slogan, not a "这意味着…" wrap-up paragraph, not a call to action.
 
-Title and excerpt stay one fluent Chinese sentence each (no colon-spliced "Topic: detail" titles). `entities`, tags, and category rules above are unchanged.
+Title and excerpt stay one fluent Chinese sentence each (no colon-spliced "Topic: detail" titles). Use declarative titles and do not end them with a question mark (`？` or `?`). `entities`, tags, and category rules above are unchanged.
 
 ### Topics
 
