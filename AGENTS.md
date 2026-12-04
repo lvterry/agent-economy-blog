@@ -1,16 +1,10 @@
 # AGENTS.md
 
-This is a zh-CN blog about AI agents and the agent economy. Posts live in [`src/content/posts/zh/`](src/content/posts/zh/) as Markdown. Keep the site single-locale and preserve the content directory layout.
+This is a blog about AI agents and the agent economy. Posts live in [`src/content/posts/zh/`](src/content/posts/zh/) as Markdown. Keep the site single-locale and preserve the content directory layout.
 
 ## Writing style
 
-Use Terry's [《AI 正在重新发明广告机器》](https://mp.weixin.qq.com/s/3Ay03IqUZqThVX4acB7m_A) as the reference. Apply this guidance to new posts and to existing posts the user asks to revise.
-
-- Write the title and excerpt as one clear Chinese sentence each. Use a declarative title without a colon splice or a trailing question mark (`？` or `?`).
-- Open with a concrete scene or question. Use short, direct sentences and cut filler. Follow one thread unless the topic naturally has two connected strands.
-- Use short, unnumbered Chinese `##` headings for shifts in the argument.
-- Give figures enough context to interpret them. Distinguish what the source reports from what it or the post infers.
-- Link sparingly in the body. End with one understated sentence, followed by a single `[阅读原文](url)` link to the original.
+If user asks you to write or publish an article, make sure it follows the [writing style](docs/styles.md).
 
 ## Content conventions
 
