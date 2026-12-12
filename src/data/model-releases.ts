@@ -41,6 +41,7 @@ export const modelReleases: ModelRelease[] = [
   { lab: 'OpenAI', date: '2026-10-20', models: 'GPT-6.1 Terra' },
   { lab: 'OpenAI', date: '2026-11-05', models: 'GPT-6 Cyber（有限访问）', limited: true },
   { lab: 'OpenAI', date: '2026-11-14', models: 'GPT-6.2 Astra / Sol' },
+  { lab: 'OpenAI', date: '2026-12-11', models: 'GPT-6.3 Astra' },
 
   { lab: 'Anthropic', date: '2024-03-04', models: 'Claude 3（Opus / Sonnet / Haiku）' },
   { lab: 'Anthropic', date: '2024-06-20', models: 'Claude 3.5 Sonnet' },
