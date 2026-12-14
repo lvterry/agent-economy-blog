@@ -133,4 +133,5 @@ export const modelReleases: ModelRelease[] = [
   { lab: 'DeepSeek', date: '2026-08-12', models: 'DeepSeek V4 Pro（GA）' },
   { lab: 'DeepSeek', date: '2026-09-18', models: 'DeepSeek V4.1 Flash' },
   { lab: 'DeepSeek', date: '2026-10-17', models: 'DeepSeek V4.1 Flash 1017' },
+  { lab: 'DeepSeek', date: '2026-12-14', models: 'DeepSeek V4.1 Flash 1214' },
 ];
