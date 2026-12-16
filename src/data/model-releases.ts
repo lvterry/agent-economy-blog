@@ -81,6 +81,7 @@ export const modelReleases: ModelRelease[] = [
   { lab: 'Google', date: '2026-11-12', models: 'Gemini 4 Carbon' },
   { lab: 'Google', date: '2026-11-17', models: 'Gemini 4 Hydrogen' },
   { lab: 'Google', date: '2026-11-19', models: 'Gemini 4 Neon' },
+  { lab: 'Google', date: '2026-12-16', models: 'Gemini Titanium（有限访问）', limited: true },
 
   { lab: 'xAI', date: '2024-03-17', models: 'Grok-1（开放权重）' },
   { lab: 'xAI', date: '2024-08-13', models: 'Grok-2' },
@@ -103,6 +104,7 @@ export const modelReleases: ModelRelease[] = [
   { lab: 'Meta', date: '2026-10-07', models: 'Muse Wonder / Wonder Full' },
   { lab: 'Meta', date: '2026-10-16', models: 'Muse Spark Open' },
   { lab: 'Meta', date: '2026-11-04', models: 'Muse Ember' },
+  { lab: 'Meta', date: '2026-12-16', models: 'Muse Video 2 / Muse Image 2' },
 
   { lab: 'GLM', date: '2025-07-28', models: 'GLM-4.5 / GLM-4.5-Air' },
   { lab: 'GLM', date: '2025-09-30', models: 'GLM-4.6' },
