@@ -103,6 +103,7 @@ export const modelReleases: ModelRelease[] = [
   { lab: 'Meta', date: '2026-10-07', models: 'Muse Wonder / Wonder Full' },
   { lab: 'Meta', date: '2026-10-16', models: 'Muse Spark Open' },
   { lab: 'Meta', date: '2026-11-04', models: 'Muse Ember' },
+  { lab: 'Meta', date: '2026-12-16', models: 'Muse Video 2 / Muse Image 2' },
 
   { lab: 'GLM', date: '2025-07-28', models: 'GLM-4.5 / GLM-4.5-Air' },
   { lab: 'GLM', date: '2025-09-30', models: 'GLM-4.6' },
