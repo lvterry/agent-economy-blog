@@ -1,4 +1,5 @@
 ---
+import Wordmark from '../assets/wordmark.svg';
 import SearchPopup from '../components/SearchPopup.astro';
 import { useTranslations } from '../i18n/utils';
 
@@ -97,6 +98,7 @@ const websiteSchema = JSON.stringify({
     ))}
     
     <link rel="icon" type="image/png" href="/logo.png">
+    <link rel="icon" type="image/svg+xml" sizes="any" href="/favicon.svg">
     <link rel="apple-touch-icon" href="/logo.png">
     <link rel="alternate" type="application/rss+xml" title="Agent Economy RSS Feed" href="/rss.xml">
     <link rel="sitemap" type="application/xml" title="Sitemap" href="/sitemap-index.xml">
@@ -246,18 +248,6 @@ const websiteSchema = JSON.stringify({
             width: auto;
             flex: 0 0 auto;
             transition: opacity 0.2s ease;
-        }
-
-        .site-brand-image--dark {
-            display: none;
-        }
-
-        [data-theme="dark"] .site-brand-image--light {
-            display: none;
-        }
-
-        [data-theme="dark"] .site-brand-image--dark {
-            display: block;
         }
 
         .site-brand:hover .site-brand-image {
@@ -707,8 +697,7 @@ const websiteSchema = JSON.stringify({
             <div class="site-logo">
                 <h1>
                     <a href="/" class="site-brand" aria-label="智能体经济观察首页">
-                        <img class="site-brand-image site-brand-image--light" src="/logo-wordmark.png" alt="Agent Economy" width="365" height="108" decoding="async">
-                        <img class="site-brand-image site-brand-image--dark" src="/logo-wordmark-dark.png" alt="" aria-hidden="true" width="365" height="108" decoding="async">
+                        <Wordmark class="site-brand-image" aria-hidden="true" />
                     </a>
                 </h1>
             </div>

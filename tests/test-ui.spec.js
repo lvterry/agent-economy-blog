@@ -7,18 +7,24 @@ test.describe('Site header', () => {
     const brand = page.locator('.site-brand');
     await expect(brand).toHaveAttribute('href', '/');
     await expect(brand).toHaveAttribute('aria-label', '智能体经济观察首页');
-    await expect(page.locator('.site-brand-image--light')).toBeVisible();
-    await expect(page.locator('.site-brand-image--dark')).toBeHidden();
+    await expect(brand.locator('.site-brand-image')).toBeVisible();
   });
 
-  test('swaps to the light-on-dark wordmark in dark mode', async ({ page }) => {
+  test('the wordmark follows the theme text color', async ({ page }) => {
     await page.goto('/');
+    await page.addStyleTag({ content: '* { transition: none !important; }' });
+
+    const wordmark = page.locator('.site-brand-image path').first();
+    const textColor = () => page.locator('body').evaluate(el => getComputedStyle(el).color);
+    const light = await textColor();
+    await expect(wordmark).toHaveCSS('fill', light);
 
     await page.evaluate(() => window.toggleTheme());
 
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-    await expect(page.locator('.site-brand-image--dark')).toBeVisible();
-    await expect(page.locator('.site-brand-image--light')).toBeHidden();
+    const dark = await textColor();
+    expect(dark).not.toBe(light);
+    await expect(wordmark).toHaveCSS('fill', dark);
   });
 
   test('page is declared zh without a locale prefix', async ({ page }) => {
