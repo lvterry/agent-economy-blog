@@ -52,6 +52,17 @@ interface Bounds {
   maxY: number;
 }
 
+interface CamTween {
+  fromX: number;
+  fromY: number;
+  fromK: number;
+  toX: number;
+  toY: number;
+  toK: number;
+  start: number;
+  duration: number;
+}
+
 const POST_R = 8;
 const RING_GAP = POST_R * 2 + 4;
 const LABEL_H = 30;
@@ -98,7 +109,10 @@ export function mountEntityGraph(stage: HTMLElement, posts: GraphPost[]): () => 
   let downSX = 0;
   let downSY = 0;
   let pinchDist = 0;
+  let pinchMidX = 0;
+  let pinchMidY = 0;
   let pinched = false;
+  let camTween: CamTween | null = null;
   let stillFrames = 0;
   const pointers = new Map<number, { sx: number; sy: number }>();
   let labels: LabelBox[] = [];
@@ -145,17 +159,31 @@ export function mountEntityGraph(stage: HTMLElement, posts: GraphPost[]): () => 
     stepX[n.i] = n.x;
     stepY[n.i] = n.y;
   }
+  const allBox = bounds(() => true) || { minX: -200, minY: -200, maxX: 200, maxY: 200 };
+  const worldCX = (allBox.minX + allBox.maxX) / 2;
+  const worldCY = (allBox.minY + allBox.maxY) / 2;
+  let worldR = 160;
+  for (const n of nodes) {
+    const pad = n.kind === 'post' ? n.r : Math.hypot(halfW(n), halfH(n));
+    worldR = Math.max(worldR, Math.hypot(n.x - worldCX, n.y - worldCY) + pad);
+  }
   readTheme();
   resize();
-  if (viewW > 0 && viewH > 0) fitHome();
+  if (viewW > 0 && viewH > 0) fitHome(false);
   draw();
 
   const resizeObserver = new ResizeObserver(() => {
     const prevW = viewW;
     const prevH = viewH;
+    camTween = null;
     resize();
     if (viewW === 0 || viewH === 0) return;
-    if (!customized || prevW === 0 || prevH === 0) fitHome();
+    if (!customized || prevW === 0 || prevH === 0) fitHome(false);
+    else {
+      const clamped = clampCamera(cam.x, cam.y, cam.k);
+      cam.x = clamped.x;
+      cam.y = clamped.y;
+    }
     wake();
   });
   resizeObserver.observe(stage);
@@ -272,9 +300,18 @@ export function mountEntityGraph(stage: HTMLElement, posts: GraphPost[]): () => 
         }
       }
     }
+    if (camTween) {
+      const t = Math.min(1, (performance.now() - camTween.start) / camTween.duration);
+      const e = 1 - (1 - t) * (1 - t) * (1 - t);
+      cam.x = camTween.fromX + (camTween.toX - camTween.fromX) * e;
+      cam.y = camTween.fromY + (camTween.toY - camTween.fromY) * e;
+      cam.k = camTween.fromK + (camTween.toK - camTween.fromK) * e;
+      if (t >= 1) camTween = null;
+      syncZoomButtons();
+    }
     draw();
     placeCard();
-    if (dragging || alpha > 0.012) raf = requestAnimationFrame(tick);
+    if (dragging || alpha > 0.012 || camTween) raf = requestAnimationFrame(tick);
     else running = false;
   }
 
@@ -520,7 +557,7 @@ export function mountEntityGraph(stage: HTMLElement, posts: GraphPost[]): () => 
     syncStageOrigin();
   }
 
-  function fitHome() {
+  function fitHome(animate = false) {
     // Frame the companies that anchor the archive. A fixed degree cutoff
     // drifts as posts accumulate; the top few stay a readable cluster.
     const coreIds = new Set<number>();
@@ -538,7 +575,7 @@ export function mountEntityGraph(stage: HTMLElement, posts: GraphPost[]): () => 
     if (!box) return;
     const fitted = fitScale(box);
     const minK = viewW > 800 ? 0.72 : 0.42;
-    applyFrame(box, clamp(fitted, minK, 1.35));
+    applyFrame(box, clamp(fitted, minK, 1.35), animate);
   }
 
   function fitScale(box: Bounds) {
@@ -547,13 +584,52 @@ export function mountEntityGraph(stage: HTMLElement, posts: GraphPost[]): () => 
     return Math.min((viewW - 36) / bw, (viewH - FRAME_PAD * 2) / bh);
   }
 
-  function applyFrame(box: Bounds, k: number) {
-    cam.k = clamp(k, 0.28, 1.9);
+  function applyFrame(box: Bounds, k: number, animate = false) {
+    const targetK = clamp(k, 0.28, 1.9);
     const cx = (box.minX + box.maxX) / 2;
     const cy = (box.minY + box.maxY) / 2;
-    cam.x = viewW / 2 - cx * cam.k;
-    cam.y = FRAME_PAD + (viewH - FRAME_PAD * 2) / 2 - cy * cam.k;
+    const targetX = viewW / 2 - cx * targetK;
+    const targetY = FRAME_PAD + (viewH - FRAME_PAD * 2) / 2 - cy * targetK;
+    moveCamera(targetX, targetY, targetK, animate);
+  }
+
+  function clampCamera(x: number, y: number, k: number) {
+    if (viewW <= 1 || viewH <= 1) return { x, y };
+    // Keep the viewport center within the graph's bounding circle so every
+    // outer node can be centered, while diagonal pans never drift into empty corners.
+    const wx = (viewW / 2 - x) / k - worldCX;
+    const wy = (viewH / 2 - y) / k - worldCY;
+    const d = Math.hypot(wx, wy);
+    if (d <= worldR) return { x, y };
+    const s = worldR / d;
+    return {
+      x: viewW / 2 - (worldCX + wx * s) * k,
+      y: viewH / 2 - (worldCY + wy * s) * k,
+    };
+  }
+
+  function moveCamera(x: number, y: number, k: number, animate: boolean) {
+    const clamped = clampCamera(x, y, k);
+    if (!animate || reduceMotion || viewW <= 1 || viewH <= 1) {
+      camTween = null;
+      cam.x = clamped.x;
+      cam.y = clamped.y;
+      cam.k = k;
+      syncZoomButtons();
+      return;
+    }
+    camTween = {
+      fromX: cam.x,
+      fromY: cam.y,
+      fromK: cam.k,
+      toX: clamped.x,
+      toY: clamped.y,
+      toK: k,
+      start: performance.now(),
+      duration: 180,
+    };
     syncZoomButtons();
+    wake();
   }
 
   function bounds(pred: (n: SimNode) => boolean): Bounds | null {
@@ -886,13 +962,18 @@ export function mountEntityGraph(stage: HTMLElement, posts: GraphPost[]): () => 
         nodes[dragIndex].fixed = false;
         dragIndex = -1;
       }
+      camTween = null;
       panning = false;
       pinched = true;
       pinchDist = pointerSpan();
+      const mid = pointerMid();
+      pinchMidX = mid.sx;
+      pinchMidY = mid.sy;
       return;
     }
     const index = hit(p.sx, p.sy, p.x, p.y);
     if (index >= 0) {
+      camTween = null;
       selectedOnPress = hoverIndex === index;
       dragIndex = index;
       nodes[index].fixed = true;
@@ -904,6 +985,7 @@ export function mountEntityGraph(stage: HTMLElement, posts: GraphPost[]): () => 
       throwY = 0;
       setHover(index);
     } else {
+      camTween = null;
       selectedOnPress = false;
       panning = true;
       lastSX = p.sx;
@@ -920,8 +1002,17 @@ export function mountEntityGraph(stage: HTMLElement, posts: GraphPost[]): () => 
     if (pointers.size >= 2 && pinchDist > 0) {
       const span = pointerSpan();
       const mid = pointerMid();
+      cam.x += mid.sx - pinchMidX;
+      cam.y += mid.sy - pinchMidY;
       if (span > 0) zoomAt(mid.sx, mid.sy, span / pinchDist);
+      else {
+        const clamped = clampCamera(cam.x, cam.y, cam.k);
+        cam.x = clamped.x;
+        cam.y = clamped.y;
+      }
       pinchDist = span;
+      pinchMidX = mid.sx;
+      pinchMidY = mid.sy;
       customized = true;
       wake();
       return;
@@ -944,8 +1035,9 @@ export function mountEntityGraph(stage: HTMLElement, posts: GraphPost[]): () => 
         moved = true;
         customized = true;
       }
-      cam.x += p.sx - lastSX;
-      cam.y += p.sy - lastSY;
+      const clamped = clampCamera(cam.x + (p.sx - lastSX), cam.y + (p.sy - lastSY), cam.k);
+      cam.x = clamped.x;
+      cam.y = clamped.y;
       lastSX = p.sx;
       lastSY = p.sy;
       updateCursor();
@@ -1037,6 +1129,7 @@ export function mountEntityGraph(stage: HTMLElement, posts: GraphPost[]): () => 
     moved = false;
     pinched = false;
     pinchDist = 0;
+    camTween = null;
     throwX = 0;
     throwY = 0;
     alpha = 0;
@@ -1067,6 +1160,7 @@ export function mountEntityGraph(stage: HTMLElement, posts: GraphPost[]): () => 
 
   function onWheel(event: WheelEvent) {
     event.preventDefault();
+    camTween = null;
     syncStageOrigin();
     const p = locate(event);
     const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? viewH : 1;
@@ -1080,31 +1174,32 @@ export function mountEntityGraph(stage: HTMLElement, posts: GraphPost[]): () => 
     const p = locate(event);
     if (hit(p.sx, p.sy, p.x, p.y) >= 0) return;
     customized = false;
-    fitHome();
+    fitHome(true);
     wake();
   }
 
-  function zoomAt(sx: number, sy: number, factor: number) {
-    const next = clamp(cam.k * factor, 0.22, 3.2);
-    const wx = (sx - cam.x) / cam.k;
-    const wy = (sy - cam.y) / cam.k;
-    cam.k = next;
-    cam.x = sx - wx * next;
-    cam.y = sy - wy * next;
-    syncZoomButtons();
+  function zoomAt(sx: number, sy: number, factor: number, animate = false) {
+    const baseK = animate && camTween ? camTween.toK : cam.k;
+    const baseX = animate && camTween ? camTween.toX : cam.x;
+    const baseY = animate && camTween ? camTween.toY : cam.y;
+    const next = clamp(baseK * factor, 0.22, 3.2);
+    const wx = (sx - baseX) / baseK;
+    const wy = (sy - baseY) / baseK;
+    moveCamera(sx - wx * next, sy - wy * next, next, animate);
   }
 
   function onZoomClick(event: MouseEvent) {
     const btn = event.currentTarget;
     if (!(btn instanceof HTMLButtonElement) || btn.disabled) return;
-    zoomAt(viewW / 2, viewH / 2, btn.dataset.visZoom === 'in' ? 1.28 : 1 / 1.28);
+    zoomAt(viewW / 2, viewH / 2, btn.dataset.visZoom === 'in' ? 1.28 : 1 / 1.28, true);
     customized = true;
     wake();
   }
 
   function syncZoomButtons() {
-    if (zoomInBtn) zoomInBtn.disabled = cam.k >= 3.2 - 0.01;
-    if (zoomOutBtn) zoomOutBtn.disabled = cam.k <= 0.22 + 0.01;
+    const targetK = camTween ? camTween.toK : cam.k;
+    if (zoomInBtn) zoomInBtn.disabled = targetK >= 3.2 - 0.01;
+    if (zoomOutBtn) zoomOutBtn.disabled = targetK <= 0.22 + 0.01;
   }
 
   function controlBoxes(): LabelBox[] {

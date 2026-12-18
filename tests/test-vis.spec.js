@@ -329,6 +329,63 @@ test.describe('Entity graph', () => {
     await expect(page.locator('[data-vis-meta]')).toContainText('篇文章');
     expect(errors).toEqual([]);
   });
+
+  test('zoom button animates smoothly and settles without endless redraws', async ({ page }) => {
+    const errors = trackErrors(page);
+    await page.addInitScript(() => {
+      let fills = 0;
+      const fillRect = CanvasRenderingContext2D.prototype.fillRect;
+      CanvasRenderingContext2D.prototype.fillRect = function (...args) {
+        fills += 1;
+        return fillRect.apply(this, args);
+      };
+      window.__visFillCount = () => fills;
+    });
+    await page.goto('/vis');
+    await waitForGraph(page);
+
+    const before = await page.evaluate(() => window.__visFillCount());
+    await page.locator('[data-vis-zoom="in"]').click();
+    const settled = await waitForStillCanvas(page, 300);
+    expect(settled - before).toBeGreaterThan(1);
+
+    await page.waitForTimeout(300);
+    expect(await page.evaluate(() => window.__visFillCount())).toBe(settled);
+    expect(errors).toEqual([]);
+  });
+
+  test('panning stays clamped so the graph cannot be dragged completely off-screen', async ({ page }) => {
+    const errors = trackErrors(page);
+    await page.goto('/vis');
+    await waitForGraph(page);
+
+    const box = await page.locator('.vis canvas').boundingBox();
+    expect(box).not.toBeNull();
+    // Pan aggressively in one direction from empty corner space several times.
+    for (let i = 0; i < 6; i++) {
+      await page.mouse.move(box.x + 8, box.y + 8);
+      await page.mouse.down();
+      await page.mouse.move(box.x + box.width - 8, box.y + box.height - 8, { steps: 6 });
+      await page.mouse.up();
+    }
+
+    const hasInk = await page.evaluate(() => {
+      const canvas = document.querySelector('.vis canvas');
+      if (!(canvas instanceof HTMLCanvasElement)) return false;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return false;
+      const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+      const r = data[0];
+      const g = data[1];
+      const b = data[2];
+      for (let i = 0; i < data.length; i += 16 * 4) {
+        if (data[i] !== r || data[i + 1] !== g || data[i + 2] !== b) return true;
+      }
+      return false;
+    });
+    expect(hasInk).toBe(true);
+    expect(errors).toEqual([]);
+  });
 });
 
 test.describe('Entity graph touch', () => {
