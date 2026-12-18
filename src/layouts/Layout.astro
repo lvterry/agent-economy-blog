@@ -790,11 +790,12 @@ const websiteSchema = JSON.stringify({
             }
 
             function updateIcons(isDark) {
-                var lightIcon = document.querySelector('.theme-icon-light');
-                var darkIcon = document.querySelector('.theme-icon-dark');
-                if (lightIcon) lightIcon.style.display = isDark ? 'none' : 'inline';
-                if (lightIcon) lightIcon.style.display = isDark ? 'none' : 'block';
-                if (darkIcon) darkIcon.style.display = isDark ? 'block' : 'none';
+                document.querySelectorAll('.theme-icon-light').forEach(function(icon) {
+                    icon.style.display = isDark ? 'none' : 'block';
+                });
+                document.querySelectorAll('.theme-icon-dark').forEach(function(icon) {
+                    icon.style.display = isDark ? 'block' : 'none';
+                });
             }
 
             window.toggleTheme = function() {
@@ -807,9 +808,14 @@ const websiteSchema = JSON.stringify({
 
             updateIcons((document.documentElement.getAttribute('data-theme') || 'dark') === 'dark');
 
-            var path = window.location.pathname;
+            function stripTrail(path) {
+                if (!path || path === '/') return path || '/';
+                return path.length > 1 && path.charAt(path.length - 1) === '/' ? path.slice(0, -1) : path;
+            }
+
+            var path = stripTrail(window.location.pathname);
             document.querySelectorAll('.nav-link').forEach(function(link) {
-                var href = link.getAttribute('href');
+                var href = stripTrail(link.getAttribute('href'));
                 if (href === path || (path.startsWith('/blog') && href === '/') || (path.startsWith('/topics') && href === '/topics')) {
                     link.classList.add('active');
                 }

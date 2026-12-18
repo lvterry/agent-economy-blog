@@ -18,7 +18,6 @@ interface SimNode {
   title: string;
   date: string;
   href: string;
-  names: string[];
   x: number;
   y: number;
   vx: number;
@@ -62,9 +61,8 @@ const FONT =
 // Company boxes collide as if labels were this zoom. Screen labels stay a
 // constant size, so this keeps bubbles outside the label at the overview zoom.
 const EXPECT_K = 0.9;
-const CORE_DEGREE = 20;
 const TAU = Math.PI * 2;
-const CACHE_PAD = 180;
+const FRAME_PAD = 16;
 
 export function mountEntityGraph(stage: HTMLElement, posts: GraphPost[]): () => void {
   const canvas = stage.querySelector('canvas');
@@ -116,31 +114,24 @@ export function mountEntityGraph(stage: HTMLElement, posts: GraphPost[]): () => 
     bg: '#ffffff',
   };
   let themeSerial = 0;
-  let posGen = 1;
-  let layoutForCache = false;
+  let stageLeft = 0;
+  let stageTop = 0;
+  let cardW = 0;
+  let cardH = 0;
+  let selectedOnPress = false;
   const postIds: number[] = [];
   const entityIds: number[] = [];
   for (let i = 0; i < nodes.length; i++) {
     if (nodes[i].kind === 'post') postIds.push(i);
     else entityIds.push(i);
   }
+  entityIds.sort((a, b) => nodes[b].degree - nodes[a].degree);
   const postGrid = new Map<number, number[]>();
   const entGrid = new Map<number, number[]>();
   const gridPool: number[][] = [];
   const sprites = new Map<string, HTMLCanvasElement>();
-  let zoomBoxCache: LabelBox | null = null;
-  let zoomBoxKey = '';
-  const scene = {
-    canvas: document.createElement('canvas'),
-    g: null as CanvasRenderingContext2D | null,
-    cssW: 0,
-    cssH: 0,
-    camX: 0,
-    camY: 0,
-    k: 0,
-    gen: -1,
-    serial: -1,
-  };
+  let controlKey = '';
+  let controlCache: LabelBox[] = [];
 
   const zoomInBtn = stage.querySelector<HTMLButtonElement>('[data-vis-zoom="in"]');
   const zoomOutBtn = stage.querySelector<HTMLButtonElement>('[data-vis-zoom="out"]');
@@ -189,7 +180,10 @@ export function mountEntityGraph(stage: HTMLElement, posts: GraphPost[]): () => 
   stage.addEventListener('pointerleave', onPointerLeave);
   stage.addEventListener('wheel', onWheel, { passive: false });
   stage.addEventListener('dblclick', onDoubleClick);
+  stage.addEventListener('auxclick', onAuxClick);
   window.addEventListener('pageshow', onPageShow);
+  window.addEventListener('resize', onViewport);
+  window.addEventListener('scroll', onViewport, true);
 
   return () => {
     running = false;
@@ -205,7 +199,10 @@ export function mountEntityGraph(stage: HTMLElement, posts: GraphPost[]): () => 
     stage.removeEventListener('pointerleave', onPointerLeave);
     stage.removeEventListener('wheel', onWheel);
     stage.removeEventListener('dblclick', onDoubleClick);
+    stage.removeEventListener('auxclick', onAuxClick);
     window.removeEventListener('pageshow', onPageShow);
+    window.removeEventListener('resize', onViewport);
+    window.removeEventListener('scroll', onViewport, true);
   };
 
   function readTheme() {
@@ -218,7 +215,6 @@ export function mountEntityGraph(stage: HTMLElement, posts: GraphPost[]): () => 
     theme.bg = style.backgroundColor || theme.bg;
     themeSerial += 1;
     sprites.clear();
-    scene.gen = -1;
   }
 
   function wake() {
@@ -238,25 +234,36 @@ export function mountEntityGraph(stage: HTMLElement, posts: GraphPost[]): () => 
       simulate();
       if (dragging) simulate();
       if (hoverIndex < 0 && !dragging) alpha *= reduceMotion ? 0.8 : 0.92;
+      // step is the largest squared world displacement this frame. Sleep only
+      // after it stays subpixel, so a throw can ease out instead of halting.
+      // collide() can park a node on a contact and leave its velocity intact,
+      // so a bubble that did not move still counts as energy. Drop that
+      // residual before deciding whether the picture has stopped.
+      let step = 0;
+      for (let i = 0; i < nodes.length; i++) {
+        const n = nodes[i];
+        const dx = n.x - stepX[i];
+        const dy = n.y - stepY[i];
+        const dist = dx * dx + dy * dy;
+        if (dist > step) step = dist;
+        if (dist < 0.04) {
+          n.vx = 0;
+          n.vy = 0;
+        }
+        stepX[i] = n.x;
+        stepY[i] = n.y;
+      }
       for (let i = 0; i < nodes.length; i++) {
         const n = nodes[i];
         const speed = n.vx * n.vx + n.vy * n.vy;
         if (speed > energy) energy = speed;
       }
-      // Holding a bubble used to repaint forever: springs and collision keep a
-      // subpixel buzz, so freeze once nothing visible is moving.
-      let step = 0;
-      for (let i = 0; i < nodes.length; i++) {
-        const dx = nodes[i].x - stepX[i];
-        const dy = nodes[i].y - stepY[i];
-        const dist = dx * dx + dy * dy;
-        if (dist > step) step = dist;
-        stepX[i] = nodes[i].x;
-        stepY[i] = nodes[i].y;
-      }
-      if (!dragging && step < 2.5) stillFrames += 1;
+      if (!dragging && step < 0.04) stillFrames += 1;
       else stillFrames = 0;
-      if ((energy < 0.012 || stillFrames >= 3) && !dragging) {
+      // A dense hub keeps alpha high, and collide() shifts nodes without
+      // clearing their velocity, so energy can stay above the floor after the
+      // picture has already stopped. Either signal is enough to sleep.
+      if ((stillFrames >= 8 || energy < 0.004) && !dragging) {
         alpha = 0;
         stillFrames = 0;
         for (let i = 0; i < nodes.length; i++) {
@@ -317,8 +324,9 @@ export function mountEntityGraph(stage: HTMLElement, posts: GraphPost[]): () => 
       n.x += n.vx;
       n.y += n.vy;
     }
-    collide();
-    posGen += 1;
+    // A single pass leaves contacts unresolved. The leftover shove keeps a
+    // hovered hub above the sleep threshold, so resolve the overlaps again.
+    for (let pass = 0; pass < 4; pass++) collide();
   }
 
   function extent(n: SimNode, ux: number, uy: number) {
@@ -485,13 +493,14 @@ export function mountEntityGraph(stage: HTMLElement, posts: GraphPost[]): () => 
 
   function resize() {
     const rect = stage.getBoundingClientRect();
+    stageLeft = rect.left;
+    stageTop = rect.top;
     viewW = Math.max(1, rect.width);
     viewH = Math.max(1, rect.height);
     const nextDpr = Math.min(window.devicePixelRatio || 1, 2);
     if (nextDpr !== dpr) {
       dpr = nextDpr;
       sprites.clear();
-      scene.gen = -1;
     }
     const bw = Math.round(viewW * dpr);
     const bh = Math.round(viewH * dpr);
@@ -501,13 +510,29 @@ export function mountEntityGraph(stage: HTMLElement, posts: GraphPost[]): () => 
     }
   }
 
+  function syncStageOrigin() {
+    const rect = stage.getBoundingClientRect();
+    stageLeft = rect.left;
+    stageTop = rect.top;
+  }
+
+  function onViewport() {
+    syncStageOrigin();
+  }
+
   function fitHome() {
-    // Open on the companies that dominate the archive, large enough that a
-    // bubble still reads as a circle. The long tail is a zoom or a pan away.
-    const core = bounds((n) => {
-      if (n.kind === 'entity') return n.degree >= CORE_DEGREE;
-      return n.near.length > 0 && n.near.every((ei) => nodes[ei].degree >= CORE_DEGREE);
-    });
+    // Frame the companies that anchor the archive. A fixed degree cutoff
+    // drifts as posts accumulate; the top few stay a readable cluster.
+    const coreIds = new Set<number>();
+    const take = Math.min(4, entityIds.length);
+    for (let i = 0; i < take; i++) coreIds.add(entityIds[i]);
+    const core =
+      take > 0
+        ? bounds((n) => {
+            if (n.kind === 'entity') return coreIds.has(n.i);
+            return n.near.length > 0 && n.near.every((ei) => coreIds.has(ei));
+          })
+        : null;
     const linked = bounds((n) => n.near.length > 0);
     const box = core || linked;
     if (!box) return;
@@ -516,29 +541,18 @@ export function mountEntityGraph(stage: HTMLElement, posts: GraphPost[]): () => 
     applyFrame(box, clamp(fitted, minK, 1.35));
   }
 
-  function chromeInsets() {
-    const stageRect = stage.getBoundingClientRect();
-    const hud = stage.querySelector('.vis-hud')?.getBoundingClientRect();
-    const hint = stage.querySelector('.vis-hint')?.getBoundingClientRect();
-    const top = hud ? Math.max(12, hud.bottom - stageRect.top + 8) : 16;
-    const bottom = hint ? Math.max(12, stageRect.bottom - hint.top + 8) : 16;
-    return { top, bottom };
-  }
-
   function fitScale(box: Bounds) {
-    const { top, bottom } = chromeInsets();
     const bw = Math.max(1, box.maxX - box.minX);
     const bh = Math.max(1, box.maxY - box.minY);
-    return Math.min((viewW - 36) / bw, (viewH - top - bottom) / bh);
+    return Math.min((viewW - 36) / bw, (viewH - FRAME_PAD * 2) / bh);
   }
 
   function applyFrame(box: Bounds, k: number) {
-    const { top, bottom } = chromeInsets();
     cam.k = clamp(k, 0.28, 1.9);
     const cx = (box.minX + box.maxX) / 2;
     const cy = (box.minY + box.maxY) / 2;
     cam.x = viewW / 2 - cx * cam.k;
-    cam.y = top + (viewH - top - bottom) / 2 - cy * cam.k;
+    cam.y = FRAME_PAD + (viewH - FRAME_PAD * 2) / 2 - cy * cam.k;
     syncZoomButtons();
   }
 
@@ -564,85 +578,17 @@ export function mountEntityGraph(stage: HTMLElement, posts: GraphPost[]): () => 
 
   function draw() {
     if (viewW <= 1 || viewH <= 1) return;
-    const focused = hoverIndex >= 0 || dragIndex >= 0;
-    const moving = alpha > 0.012;
-    if (!focused && !moving && blitScene()) return;
-    if (!focused && !moving) {
-      renderIntoCache();
-      blitScene();
-      return;
-    }
-    paintFrame(ctx, focused, true);
+    paintFrame(ctx, hoverIndex >= 0 || dragIndex >= 0);
   }
 
-  function renderIntoCache() {
-    const cssW = viewW + CACHE_PAD * 2;
-    const cssH = viewH + CACHE_PAD * 2;
-    const bw = Math.round(cssW * dpr);
-    const bh = Math.round(cssH * dpr);
-    if (scene.canvas.width !== bw || scene.canvas.height !== bh || !scene.g) {
-      scene.canvas.width = bw;
-      scene.canvas.height = bh;
-      scene.g = scene.canvas.getContext('2d', { alpha: false });
-    }
-    if (!scene.g) return;
-    scene.cssW = cssW;
-    scene.cssH = cssH;
-    scene.camX = cam.x;
-    scene.camY = cam.y;
-    scene.k = cam.k;
-    scene.gen = posGen;
-    scene.serial = themeSerial;
-    const savedX = cam.x;
-    const savedY = cam.y;
-    const savedW = viewW;
-    const savedH = viewH;
-    cam.x += CACHE_PAD;
-    cam.y += CACHE_PAD;
-    viewW = cssW;
-    viewH = cssH;
-    layoutForCache = true;
-    paintFrame(scene.g, false, false);
-    layoutForCache = false;
-    cam.x = savedX;
-    cam.y = savedY;
-    viewW = savedW;
-    viewH = savedH;
-  }
-
-  function blitScene() {
-    if (!scene.g || scene.gen !== posGen || scene.k !== cam.k || scene.serial !== themeSerial) return false;
-    if (scene.cssW !== viewW + CACHE_PAD * 2 || scene.cssH !== viewH + CACHE_PAD * 2) return false;
-    const dx = cam.x - scene.camX;
-    const dy = cam.y - scene.camY;
-    if (Math.abs(dx) > CACHE_PAD || Math.abs(dy) > CACHE_PAD) return false;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.globalAlpha = 1;
-    ctx.drawImage(
-      scene.canvas,
-      (CACHE_PAD - dx) * dpr,
-      (CACHE_PAD - dy) * dpr,
-      viewW * dpr,
-      viewH * dpr,
-      0,
-      0,
-      viewW,
-      viewH,
-    );
-    labels = layoutLabels();
-    paintLabels(ctx, labels, false);
-    ctx.globalAlpha = 1;
-    return true;
-  }
-
-  function paintFrame(g: CanvasRenderingContext2D, focused: boolean, publish: boolean) {
+  function paintFrame(g: CanvasRenderingContext2D, focused: boolean) {
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.globalAlpha = 1;
     g.fillStyle = theme.bg;
     g.fillRect(0, 0, viewW, viewH);
 
     const placed = layoutLabels();
-    if (publish) labels = placed;
+    labels = placed;
     const labelAt = new Array<LabelBox | null>(nodes.length).fill(null);
     for (let i = 0; i < placed.length; i++) labelAt[placed[i].index] = placed[i];
 
@@ -700,43 +646,80 @@ export function mountEntityGraph(stage: HTMLElement, posts: GraphPost[]): () => 
     }
 
     const radius = Math.max(1.7, POST_R * cam.k);
-    const idleBubbles = new Path2D();
-    const hotBubbles = new Path2D();
-    const dimBubbles = new Path2D();
-    const focusBubble = new Path2D();
-    for (let p = 0; p < postIds.length; p++) {
-      const i = postIds[p];
-      const n = nodes[i];
-      const sx = n.x * cam.k + cam.x;
-      const sy = n.y * cam.k + cam.y;
-      if (sx < -radius || sy < -radius || sx > viewW + radius || sy > viewH + radius) continue;
-      const path = !focused ? idleBubbles : i === focus ? focusBubble : hot.has(i) ? hotBubbles : dimBubbles;
-      path.moveTo(sx + radius, sy);
-      path.arc(sx, sy, radius, 0, TAU);
+    if (!focused) {
+      const idleBubbles = new Path2D();
+      let idleBubbleN = 0;
+      for (let p = 0; p < postIds.length; p++) {
+        const n = nodes[postIds[p]];
+        const sx = n.x * cam.k + cam.x;
+        const sy = n.y * cam.k + cam.y;
+        if (sx < -radius || sy < -radius || sx > viewW + radius || sy > viewH + radius) continue;
+        idleBubbles.moveTo(sx + radius, sy);
+        idleBubbles.arc(sx, sy, radius, 0, TAU);
+        idleBubbleN += 1;
+      }
+      if (idleBubbleN) fillBubbles(g, idleBubbles, 1, theme.stroke, 1.35);
+    } else {
+      const hotBubbles = new Path2D();
+      const dimBubbles = new Path2D();
+      const focusBubble = new Path2D();
+      let hotBubbleN = 0;
+      let dimBubbleN = 0;
+      let focusBubbleN = 0;
+      for (let p = 0; p < postIds.length; p++) {
+        const i = postIds[p];
+        const n = nodes[i];
+        const sx = n.x * cam.k + cam.x;
+        const sy = n.y * cam.k + cam.y;
+        if (sx < -radius || sy < -radius || sx > viewW + radius || sy > viewH + radius) continue;
+        const path = i === focus ? focusBubble : hot.has(i) ? hotBubbles : dimBubbles;
+        path.moveTo(sx + radius, sy);
+        path.arc(sx, sy, radius, 0, TAU);
+        if (i === focus) focusBubbleN += 1;
+        else if (hot.has(i)) hotBubbleN += 1;
+        else dimBubbleN += 1;
+      }
+      if (dimBubbleN) fillBubbles(g, dimBubbles, 0.13, theme.stroke, 1.35);
+      if (hotBubbleN) fillBubbles(g, hotBubbles, 1, theme.accent, 1.35);
+      if (focusBubbleN) fillBubbles(g, focusBubble, 1, theme.accent, 2);
     }
-    fillBubbles(g, idleBubbles, 1, theme.stroke, 1.35);
-    fillBubbles(g, dimBubbles, 0.13, theme.stroke, 1.35);
-    fillBubbles(g, hotBubbles, 1, theme.accent, 1.35);
-    fillBubbles(g, focusBubble, 1, theme.accent, 2);
 
-    const idleDots = new Path2D();
-    const hotDots = new Path2D();
-    const dimDots = new Path2D();
-    for (let e = 0; e < entityIds.length; e++) {
-      const i = entityIds[e];
-      if (labelAt[i]) continue;
-      const n = nodes[i];
-      const sx = n.x * cam.k + cam.x;
-      const sy = n.y * cam.k + cam.y;
-      if (sx < -8 || sy < -8 || sx > viewW + 8 || sy > viewH + 8) continue;
-      const path = !focused ? idleDots : hot.has(i) ? hotDots : dimDots;
-      traceRoundRect(path, sx - 4, sy - 4, 8, 8, 2);
+    if (!focused) {
+      const idleDots = new Path2D();
+      let idleDotN = 0;
+      for (let e = 0; e < entityIds.length; e++) {
+        const i = entityIds[e];
+        if (labelAt[i]) continue;
+        const n = nodes[i];
+        const sx = n.x * cam.k + cam.x;
+        const sy = n.y * cam.k + cam.y;
+        if (sx < -8 || sy < -8 || sx > viewW + 8 || sy > viewH + 8) continue;
+        traceRoundRect(idleDots, sx - 4, sy - 4, 8, 8, 2);
+        idleDotN += 1;
+      }
+      if (idleDotN) fillDots(g, idleDots, 1, theme.stroke);
+    } else {
+      const hotDots = new Path2D();
+      const dimDots = new Path2D();
+      let hotDotN = 0;
+      let dimDotN = 0;
+      for (let e = 0; e < entityIds.length; e++) {
+        const i = entityIds[e];
+        if (labelAt[i]) continue;
+        const n = nodes[i];
+        const sx = n.x * cam.k + cam.x;
+        const sy = n.y * cam.k + cam.y;
+        if (sx < -8 || sy < -8 || sx > viewW + 8 || sy > viewH + 8) continue;
+        const path = hot.has(i) ? hotDots : dimDots;
+        traceRoundRect(path, sx - 4, sy - 4, 8, 8, 2);
+        if (hot.has(i)) hotDotN += 1;
+        else dimDotN += 1;
+      }
+      if (dimDotN) fillDots(g, dimDots, 0.2, theme.stroke);
+      if (hotDotN) fillDots(g, hotDots, 1, theme.accent);
     }
-    fillDots(g, idleDots, 1, theme.stroke);
-    fillDots(g, dimDots, 0.2, theme.stroke);
-    fillDots(g, hotDots, 1, theme.accent);
 
-    if (publish) paintLabels(g, placed, focused);
+    paintLabels(g, placed, focused);
     g.globalAlpha = 1;
   }
 
@@ -806,39 +789,44 @@ export function mountEntityGraph(stage: HTMLElement, posts: GraphPost[]): () => 
 
   function layoutLabels(): LabelBox[] {
     const placed: LabelBox[] = [];
-    const zoom = zoomScreenBox();
-    const order = nodes
-      .map((n, i) => i)
-      .filter((i) => nodes[i].kind === 'entity')
-      .sort((a, b) => rank(b) - rank(a));
-
-    for (const index of order) {
-      const n = nodes[index];
-      const [sx, sy] = screenOf(n);
-      const box = { index, x: sx - n.w / 2, y: sy - n.h / 2, w: n.w, h: n.h };
-      const offscreen = box.x < 8 || box.y < 8 || box.x + box.w > viewW - 8 || box.y + box.h > viewH - 8;
-      const underZoom = zoom.w > 0 && overlaps(box, zoom, 6);
-      if ((offscreen || underZoom) && !hot.has(index)) continue;
-      let blocked = false;
-      for (const other of placed) {
-        if (overlaps(box, other, 8)) {
-          blocked = true;
-          break;
+    const obstacles = controlBoxes();
+    // entityIds is already degree-descending. Hot labels go first so they
+    // win overlaps, without sorting a fresh copy every frame.
+    for (let pass = 0; pass < 2; pass++) {
+      const wantHot = pass === 0;
+      for (let e = 0; e < entityIds.length; e++) {
+        const index = entityIds[e];
+        if (hot.has(index) !== wantHot) continue;
+        const n = nodes[index];
+        const sx = n.x * cam.k + cam.x;
+        const sy = n.y * cam.k + cam.y;
+        const box = { index, x: sx - n.w / 2, y: sy - n.h / 2, w: n.w, h: n.h };
+        const offscreen = box.x < 8 || box.y < 8 || box.x + box.w > viewW - 8 || box.y + box.h > viewH - 8;
+        let covered = false;
+        for (let o = 0; o < obstacles.length; o++) {
+          if (overlaps(box, obstacles[o], 6)) {
+            covered = true;
+            break;
+          }
         }
-      }
-      if (blocked && !hot.has(index)) continue;
-      if (blocked) {
-        for (let i = placed.length - 1; i >= 0; i--) {
-          if (overlaps(box, placed[i], 4)) placed.splice(i, 1);
+        if ((offscreen || covered) && !wantHot) continue;
+        let blocked = false;
+        for (let i = 0; i < placed.length; i++) {
+          if (overlaps(box, placed[i], 8)) {
+            blocked = true;
+            break;
+          }
         }
+        if (blocked && !wantHot) continue;
+        if (blocked) {
+          for (let i = placed.length - 1; i >= 0; i--) {
+            if (overlaps(box, placed[i], 4)) placed.splice(i, 1);
+          }
+        }
+        placed.push(box);
       }
-      placed.push(box);
     }
     return placed;
-  }
-
-  function rank(index: number) {
-    return (hot.has(index) ? 1_000_000 : 0) + nodes[index].degree;
   }
 
   function screenOf(n: SimNode): [number, number] {
@@ -876,8 +864,17 @@ export function mountEntityGraph(stage: HTMLElement, posts: GraphPost[]): () => 
   }
 
   function onPointerDown(event: PointerEvent) {
+    if (event.target instanceof Element && event.target.closest('.vis-zoom, .vis-theme')) return;
+    if (event.pointerType === 'mouse' && event.button === 1) {
+      event.preventDefault();
+      syncStageOrigin();
+      const p = locate(event);
+      const index = hit(p.sx, p.sy, p.x, p.y);
+      if (index >= 0 && nodes[index].kind === 'post') window.open(nodes[index].href, '_blank', 'noopener');
+      return;
+    }
     if (event.pointerType === 'mouse' && event.button !== 0) return;
-    if (event.target instanceof Element && event.target.closest('.vis-zoom')) return;
+    syncStageOrigin();
     const p = locate(event);
     pointers.set(event.pointerId, { sx: p.sx, sy: p.sy });
     stage.setPointerCapture(event.pointerId);
@@ -896,6 +893,7 @@ export function mountEntityGraph(stage: HTMLElement, posts: GraphPost[]): () => 
     }
     const index = hit(p.sx, p.sy, p.x, p.y);
     if (index >= 0) {
+      selectedOnPress = hoverIndex === index;
       dragIndex = index;
       nodes[index].fixed = true;
       nodes[index].vx = 0;
@@ -906,6 +904,7 @@ export function mountEntityGraph(stage: HTMLElement, posts: GraphPost[]): () => 
       throwY = 0;
       setHover(index);
     } else {
+      selectedOnPress = false;
       panning = true;
       lastSX = p.sx;
       lastSY = p.sy;
@@ -920,7 +919,8 @@ export function mountEntityGraph(stage: HTMLElement, posts: GraphPost[]): () => 
     if (pointers.has(event.pointerId)) pointers.set(event.pointerId, { sx: p.sx, sy: p.sy });
     if (pointers.size >= 2 && pinchDist > 0) {
       const span = pointerSpan();
-      if (span > 0) zoomAt(viewW / 2, viewH / 2, span / pinchDist);
+      const mid = pointerMid();
+      if (span > 0) zoomAt(mid.sx, mid.sy, span / pinchDist);
       pinchDist = span;
       customized = true;
       wake();
@@ -935,7 +935,6 @@ export function mountEntityGraph(stage: HTMLElement, posts: GraphPost[]): () => 
       lastWorldY = p.y;
       n.x = p.x;
       n.y = p.y;
-      posGen += 1;
       updateCursor();
       wake();
       return;
@@ -965,28 +964,59 @@ export function mountEntityGraph(stage: HTMLElement, posts: GraphPost[]): () => 
     if (pointers.size < 2) pinchDist = 0;
     if (wasDrag >= 0) {
       const n = nodes[wasDrag];
-      if (!didMove && !pinched && n.kind === 'post') {
+      if (!didMove && !pinched && n.kind === 'post' && shouldOpenPost(event)) {
         const href = n.href;
-        // Drop the grab before leaving. Otherwise the page is frozen mid-drag,
-        // and coming back (or a transition that returns here) restores that grab.
-        settle();
-        setTimeout(() => {
+        const newTab = event.metaKey || event.ctrlKey || event.shiftKey;
+        dragIndex = -1;
+        // A modifier click opens another tab and the pointer is still over
+        // this post. Unpinning it here lets the bubble slide away under the cursor.
+        n.fixed = newTab ? hoverIndex === wasDrag : false;
+        n.vx = 0;
+        n.vy = 0;
+        panning = false;
+        if (pointers.size === 0) pinched = false;
+        updateCursor();
+        if (newTab) {
+          window.open(href, '_blank', 'noopener');
+          wake();
+        } else {
           window.location.assign(href);
-        }, 0);
+        }
         return;
       }
-      n.fixed = hoverIndex === wasDrag;
-      if (!n.fixed) {
+      if (didMove) {
+        // Hover was set on pointerdown and never updated during the drag, so
+        // comparing it to wasDrag used to pin every release and skip the throw.
+        n.fixed = false;
         n.vx = clamp(throwX * 0.85, -24, 24);
         n.vy = clamp(throwY * 0.85, -24, 24);
+        dragIndex = -1;
+        setHover(-1);
+        alpha = Math.max(alpha, 0.6);
+      } else {
+        // A click, or the first touch tap, only previews. Keep the node pinned
+        // under the pointer instead of throwing it.
+        dragIndex = -1;
+        n.fixed = hoverIndex === wasDrag;
+        n.vx = 0;
+        n.vy = 0;
       }
-      dragIndex = -1;
-      alpha = Math.max(alpha, 0.6);
     }
     panning = false;
     if (pointers.size === 0) pinched = false;
     updateCursor();
     wake();
+  }
+
+  function shouldOpenPost(event: PointerEvent) {
+    if (event.pointerType !== 'touch') return true;
+    // The first tap only previews. pointerdown already moved hover onto this
+    // bubble, so use the selection from before the press.
+    return selectedOnPress || event.metaKey || event.ctrlKey || event.shiftKey;
+  }
+
+  function onAuxClick(event: MouseEvent) {
+    if (event.button === 1) event.preventDefault();
   }
 
   function onPageShow(event: PageTransitionEvent) {
@@ -1022,14 +1052,14 @@ export function mountEntityGraph(stage: HTMLElement, posts: GraphPost[]): () => 
       n.x = restX[n.i];
       n.y = restY[n.i];
     }
-    posGen += 1;
     resize();
     if (viewW > 0 && viewH > 0) fitHome();
     stage.style.cursor = 'default';
     draw();
   }
 
-  function onPointerLeave() {
+  function onPointerLeave(event: PointerEvent) {
+    if (event.pointerType === 'touch') return;
     if (dragIndex >= 0 || panning || pointers.size > 0) return;
     setHover(-1);
     updateCursor();
@@ -1037,6 +1067,7 @@ export function mountEntityGraph(stage: HTMLElement, posts: GraphPost[]): () => 
 
   function onWheel(event: WheelEvent) {
     event.preventDefault();
+    syncStageOrigin();
     const p = locate(event);
     const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? viewH : 1;
     zoomAt(p.sx, p.sy, Math.exp(-event.deltaY * unit * 0.00115));
@@ -1045,7 +1076,7 @@ export function mountEntityGraph(stage: HTMLElement, posts: GraphPost[]): () => 
   }
 
   function onDoubleClick(event: MouseEvent) {
-    if (event.target instanceof Element && event.target.closest('.vis-zoom')) return;
+    if (event.target instanceof Element && event.target.closest('.vis-zoom, .vis-theme')) return;
     const p = locate(event);
     if (hit(p.sx, p.sy, p.x, p.y) >= 0) return;
     customized = false;
@@ -1076,23 +1107,28 @@ export function mountEntityGraph(stage: HTMLElement, posts: GraphPost[]): () => 
     if (zoomOutBtn) zoomOutBtn.disabled = cam.k <= 0.22 + 0.01;
   }
 
-  function zoomScreenBox() {
-    if (layoutForCache) return { index: -1, x: 0, y: 0, w: 0, h: 0 };
-    const key = viewW + 'x' + viewH;
-    if (zoomBoxCache && zoomBoxKey === key) return zoomBoxCache;
-    const el = stage.querySelector('.vis-zoom');
-    if (!el) return { index: -1, x: 0, y: 0, w: 0, h: 0 };
+  function controlBoxes(): LabelBox[] {
+    const key = viewW + 'x' + viewH + '@' + stageLeft + ',' + stageTop;
+    if (controlKey === key) return controlCache;
+    const next: LabelBox[] = [];
+    const zoom = stage.querySelector('.vis-zoom');
+    const themeBtn = stage.querySelector('.vis-theme');
+    if (zoom) next.push(controlBox(zoom));
+    if (themeBtn) next.push(controlBox(themeBtn));
+    controlCache = next;
+    controlKey = key;
+    return controlCache;
+  }
+
+  function controlBox(el: Element): LabelBox {
     const box = el.getBoundingClientRect();
-    const origin = stage.getBoundingClientRect();
-    zoomBoxCache = {
+    return {
       index: -1,
-      x: box.left - origin.left,
-      y: box.top - origin.top,
+      x: box.left - stageLeft,
+      y: box.top - stageTop,
       w: box.width,
       h: box.height,
     };
-    zoomBoxKey = key;
-    return zoomBoxCache;
   }
 
   function setHover(index: number) {
@@ -1140,15 +1176,23 @@ export function mountEntityGraph(stage: HTMLElement, posts: GraphPost[]): () => 
       cardTitle.textContent = n.title;
       cardMeta.textContent = n.date;
     }
+    cardW = card.offsetWidth;
+    cardH = card.offsetHeight;
   }
 
   function placeCard() {
     if (card.hidden || hoverIndex < 0) return;
     const n = nodes[hoverIndex];
     const [sx, sy] = screenOf(n);
-    const label = labels.find((box) => box.index === hoverIndex);
-    const cw = card.offsetWidth;
-    const ch = card.offsetHeight;
+    let label: LabelBox | undefined;
+    for (let i = 0; i < labels.length; i++) {
+      if (labels[i].index === hoverIndex) {
+        label = labels[i];
+        break;
+      }
+    }
+    const cw = cardW;
+    const ch = cardH;
     let left = label ? label.x + label.w + 14 : sx + Math.max(1.7, n.r * cam.k) + 14;
     let top = label ? label.y + (label.h - ch) / 2 : sy - ch / 2;
     if (left + cw > viewW - 10) left = (label ? label.x : sx) - cw - 12;
@@ -1163,16 +1207,42 @@ export function mountEntityGraph(stage: HTMLElement, posts: GraphPost[]): () => 
   }
 
   function locate(event: { clientX: number; clientY: number }) {
-    const rect = stage.getBoundingClientRect();
-    const sx = event.clientX - rect.left;
-    const sy = event.clientY - rect.top;
+    const sx = event.clientX - stageLeft;
+    const sy = event.clientY - stageTop;
     return { sx, sy, x: (sx - cam.x) / cam.k, y: (sy - cam.y) / cam.k };
   }
 
   function pointerSpan() {
-    const pts = [...pointers.values()];
-    if (pts.length < 2) return 0;
-    return Math.hypot(pts[0].sx - pts[1].sx, pts[0].sy - pts[1].sy);
+    const pair = pointerPair();
+    return pair ? Math.hypot(pair.ax - pair.bx, pair.ay - pair.by) : 0;
+  }
+
+  function pointerMid() {
+    const pair = pointerPair();
+    if (!pair) return { sx: viewW / 2, sy: viewH / 2 };
+    return { sx: (pair.ax + pair.bx) / 2, sy: (pair.ay + pair.by) / 2 };
+  }
+
+  function pointerPair() {
+    let ax = 0;
+    let ay = 0;
+    let bx = 0;
+    let by = 0;
+    let n = 0;
+    for (const p of pointers.values()) {
+      if (n === 0) {
+        ax = p.sx;
+        ay = p.sy;
+        n = 1;
+      } else {
+        bx = p.sx;
+        by = p.sy;
+        n = 2;
+        break;
+      }
+    }
+    if (n < 2) return null;
+    return { ax, ay, bx, by };
   }
 }
 
@@ -1187,12 +1257,12 @@ function buildNodes(ctx: CanvasRenderingContext2D, posts: GraphPost[]): SimNode[
       if (byName.has(name)) continue;
       const size = measureLabel(ctx, name);
       byName.set(name, entities.length);
-      entities.push(blankNode('entity', name, name, '', '', [name], size.w, size.h));
+      entities.push(blankNode('entity', name, name, '', '', size.w, size.h));
     }
   }
 
   const postNodes = sorted.map((post) =>
-    blankNode('post', post.id, post.title, post.title, post.date, post.entities, POST_R * 2, POST_R * 2),
+    blankNode('post', post.id, post.title, post.title, post.date, POST_R * 2, POST_R * 2),
   );
   for (let i = 0; i < sorted.length; i++) postNodes[i].href = sorted[i].href;
 
@@ -1227,7 +1297,6 @@ function blankNode(
   label: string,
   title: string,
   date: string,
-  names: string[],
   w: number,
   h: number,
 ): SimNode {
@@ -1239,7 +1308,6 @@ function blankNode(
     title,
     date,
     href: '',
-    names,
     x: 0,
     y: 0,
     vx: 0,
@@ -1340,15 +1408,17 @@ function place(nodes: SimNode[], entityCount: number) {
 }
 
 function relaxEntities(entities: SimNode[], nodes: SimNode[]) {
-  const weight = new Map<string, number>();
-  for (const n of nodes) {
-    if (n.kind !== 'post' || n.near.length < 2) continue;
-    for (let i = 0; i < n.near.length; i++) {
-      for (let j = i + 1; j < n.near.length; j++) {
-        const a = n.near[i];
-        const b = n.near[j];
-        const key = a < b ? `${a}:${b}` : `${b}:${a}`;
-        weight.set(key, (weight.get(key) || 0) + 1);
+  const n = entities.length;
+  const weight = new Uint16Array(n * n);
+  for (const node of nodes) {
+    if (node.kind !== 'post' || node.near.length < 2) continue;
+    const near = node.near;
+    for (let i = 0; i < near.length; i++) {
+      const a = near[i];
+      for (let j = i + 1; j < near.length; j++) {
+        const b = near[j];
+        weight[a * n + b] += 1;
+        weight[b * n + a] += 1;
       }
     }
   }
@@ -1360,8 +1430,9 @@ function relaxEntities(entities: SimNode[], nodes: SimNode[]) {
   });
 
   for (let iter = 0; iter < 280; iter++) {
-    for (let i = 0; i < entities.length; i++) {
-      for (let j = i + 1; j < entities.length; j++) {
+    const pullLinks = iter > 160;
+    for (let i = 0; i < n; i++) {
+      for (let j = i + 1; j < n; j++) {
         const a = entities[i];
         const b = entities[j];
         let dx = b.x - a.x;
@@ -1374,15 +1445,15 @@ function relaxEntities(entities: SimNode[], nodes: SimNode[]) {
           d = 0.1;
         }
         const min = a.cloud + b.cloud + 16;
-        const key = a.i < b.i ? `${a.i}:${b.i}` : `${b.i}:${a.i}`;
-        const w = weight.get(key) || 0;
         if (d < min) {
           const push = ((min - d) / d) * 0.52;
           a.x -= dx * push * 0.5;
           a.y -= dy * push * 0.5;
           b.x += dx * push * 0.5;
           b.y += dy * push * 0.5;
-        } else if (w > 0 && iter > 160) {
+        } else if (pullLinks) {
+          const w = weight[a.i * n + b.i];
+          if (w === 0) continue;
           const pull = ((d - min) / d) * 0.06 * Math.min(w, 8);
           a.x += dx * pull * 0.5;
           a.y += dy * pull * 0.5;
@@ -1436,10 +1507,27 @@ function shift(a: SimNode, b: SimNode, dx: number, dy: number) {
   if (sum === 0) return;
   wa /= sum;
   wb /= sum;
-  a.x -= dx * wa;
-  a.y -= dy * wa;
-  b.x += dx * wb;
-  b.y += dy * wb;
+  const adx = -dx * wa;
+  const ady = -dy * wa;
+  const bdx = dx * wb;
+  const bdy = dy * wb;
+  a.x += adx;
+  a.y += ady;
+  b.x += bdx;
+  b.y += bdy;
+  // Position correction alone leaves the velocity that caused the overlap,
+  // so the next frame repeats it and a hovered hub never sleeps.
+  killInto(a, adx, ady);
+  killInto(b, bdx, bdy);
+}
+
+function killInto(n: SimNode, cx: number, cy: number) {
+  const len2 = cx * cx + cy * cy;
+  if (len2 < 1e-8 || n.fixed) return;
+  const into = -(n.vx * cx + n.vy * cy);
+  if (into <= 0) return;
+  n.vx += (cx * into) / len2;
+  n.vy += (cy * into) / len2;
 }
 
 function traceRoundRect(
