@@ -4,6 +4,7 @@ export const ui = {
   zh: {
     'nav.articles': '文章',
     'nav.topics': '主题',
+    'nav.graph': '图谱',
     'nav.about': '关于',
     'hero.title': '智能体正在重塑\n经济规则',
     'hero.desc': '精选 AI 智能体、自主系统与新兴智能体经济的最新新闻与洞察',

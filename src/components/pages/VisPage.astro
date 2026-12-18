@@ -1,0 +1,167 @@
+---
+import { getCollection } from 'astro:content';
+import { normalizeEntities } from '../../lib/entities';
+
+const posts = (await getCollection('posts'))
+  .map((post) => ({
+    id: post.id,
+    title: post.data.title,
+    date: post.data.date,
+    href: `/blog/${post.id}`,
+    entities: normalizeEntities(post.data.entities),
+  }))
+  .sort((a, b) => a.id.localeCompare(b.id));
+
+const safeJson = JSON.stringify(posts).replace(/</g, '\\u003c');
+---
+
+<section class="vis" data-entity-graph aria-label="文章与公司">
+  <canvas aria-label="文章与公司的关系图。圆是文章，方框是公司，连线表示这篇文章写到了这家公司。"></canvas>
+
+  <div class="vis-card" data-vis-card hidden>
+    <h3 data-vis-title></h3>
+    <p data-vis-meta></p>
+  </div>
+
+  <div class="vis-zoom" role="group" aria-label="缩放">
+    <button type="button" data-vis-zoom="out" aria-label="缩小">
+      <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+        <path d="M2.5 7h9" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"></path>
+      </svg>
+    </button>
+    <button type="button" data-vis-zoom="in" aria-label="放大">
+      <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+        <path d="M2.5 7h9M7 2.5v9" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"></path>
+      </svg>
+    </button>
+  </div>
+
+  <script type="application/json" id="entity-graph-data" set:html={safeJson}></script>
+</section>
+
+<script>
+  import { mountEntityGraph } from '../../lib/entity-graph';
+
+  function boot() {
+    const stage = document.querySelector<HTMLElement>('[data-entity-graph]');
+    const dataEl = document.getElementById('entity-graph-data');
+    if (!stage || !dataEl || stage.dataset.ready === '1') return;
+    stage.dataset.ready = '1';
+    const posts = JSON.parse(dataEl.textContent || '[]');
+    const cleanup = mountEntityGraph(stage, posts);
+    document.addEventListener(
+      'astro:before-swap',
+      () => {
+        cleanup();
+      },
+      { once: true },
+    );
+  }
+
+  boot();
+  document.addEventListener('astro:page-load', boot);
+</script>
+
+<style>
+  .vis {
+    --vis-fill: #e3e7ec;
+    --vis-stroke: var(--color-text);
+    --vis-link: #8b97a6;
+    --vis-accent: var(--color-accent);
+    --vis-label: var(--color-text);
+    position: relative;
+    height: 100%;
+    min-height: 0;
+    overflow: hidden;
+    background: var(--color-bg);
+    color: var(--color-text);
+    touch-action: none;
+    user-select: none;
+  }
+
+  :global([data-theme='dark']) .vis {
+    --vis-fill: #2c2824;
+    --vis-link: #8a7f72;
+  }
+
+  .vis canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+
+  .vis-card {
+    position: absolute;
+    z-index: 3;
+    width: max-content;
+    max-width: min(320px, calc(100% - 20px));
+    padding: 0.6rem 0.75rem 0.65rem;
+    background: var(--color-bg);
+    border: 1px solid var(--color-border);
+    border-radius: 8px;
+    pointer-events: none;
+  }
+
+  .vis-card h3 {
+    font-size: 0.9375rem;
+    font-weight: 600;
+    line-height: 1.4;
+    letter-spacing: 0;
+  }
+
+  .vis-card p {
+    margin-top: 0.18rem;
+    font-size: 0.75rem;
+    line-height: 1.45;
+    color: var(--color-text-muted);
+  }
+
+  .vis-card h3[hidden] + p {
+    margin-top: 0;
+  }
+
+  .vis-zoom {
+    position: absolute;
+    z-index: 3;
+    left: 16px;
+    bottom: 16px;
+    display: flex;
+    background: var(--color-bg);
+    border: 1px solid var(--color-border);
+    border-radius: 8px;
+    overflow: hidden;
+  }
+
+  .vis-zoom button {
+    width: 36px;
+    height: 36px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    background: transparent;
+    border: 0;
+    color: var(--color-text-secondary);
+    cursor: pointer;
+  }
+
+  .vis-zoom button + button {
+    border-left: 1px solid var(--color-border);
+  }
+
+  .vis-zoom button:hover:not(:disabled) {
+    color: var(--color-accent);
+    background: var(--color-surface-elevated);
+  }
+
+  .vis-zoom button:disabled {
+    opacity: 0.35;
+    cursor: default;
+  }
+
+  .vis-zoom svg {
+    display: block;
+  }
+</style>

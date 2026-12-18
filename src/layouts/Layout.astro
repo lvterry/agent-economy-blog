@@ -13,6 +13,7 @@ export interface Props {
   tags?: string[];
   author?: string;
   canonicalURL?: string;
+  bleed?: boolean;
 }
 
 const {
@@ -25,6 +26,7 @@ const {
   tags = [],
   author = 'Agent Economy',
   canonicalURL,
+  bleed = false,
 } = Astro.props;
 
 const locale = 'zh' as const;
@@ -343,6 +345,32 @@ const websiteSchema = JSON.stringify({
             padding: var(--space-lg) var(--space-md) var(--space-2xl);
             position: relative;
             z-index: 1;
+        }
+
+        body.is-bleed {
+            display: flex;
+            flex-direction: column;
+            height: 100dvh;
+            overflow: hidden;
+            overscroll-behavior: none;
+        }
+
+        body.is-bleed .header-inner,
+        body.is-bleed main {
+            max-width: none;
+        }
+
+        body.is-bleed main {
+            flex: 1 1 auto;
+            width: 100%;
+            margin: 0;
+            padding: 0;
+            min-height: 0;
+        }
+
+        body.is-bleed .site-footer,
+        body.is-bleed .back-to-top-btn {
+            display: none;
         }
         
         .site-footer {
@@ -691,7 +719,7 @@ const websiteSchema = JSON.stringify({
     <script defer data-domain="agenteconomy.cn" src="https://va.vercel-scripts.com/v1/script.js"></script>
     <script defer src="https://analytics.putaoso.com/script.js" data-website-id="b103e379-0c64-4121-9238-f4b8bd4da64f"></script>
 </head>
-<body>
+<body class:list={{ 'is-bleed': bleed }}>
     <header class="site-header">
         <div class="header-inner">
             <div class="site-logo">
@@ -705,6 +733,7 @@ const websiteSchema = JSON.stringify({
                 <nav class="site-nav">
                     <a href="/" class="nav-link">{t('nav.articles')}</a>
                     <a href="/topics" class="nav-link">{t('nav.topics')}</a>
+                    <a href="/vis" class="nav-link">{t('nav.graph')}</a>
                     <a href="/about" class="nav-link">{t('nav.about')}</a>
                 </nav>
                 <button class="control-btn search-trigger" id="header-search-btn" aria-label="Search" title="Search (Ctrl+K)">
