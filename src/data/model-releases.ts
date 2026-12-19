@@ -82,6 +82,7 @@ export const modelReleases: ModelRelease[] = [
   { lab: 'Google', date: '2026-11-17', models: 'Gemini 4 Hydrogen' },
   { lab: 'Google', date: '2026-11-19', models: 'Gemini 4 Neon' },
   { lab: 'Google', date: '2026-12-16', models: 'Gemini Titanium（有限访问）', limited: true },
+  { lab: 'Google', date: '2026-12-18', models: 'Gemini Helium' },
 
   { lab: 'xAI', date: '2024-03-17', models: 'Grok-1（开放权重）' },
   { lab: 'xAI', date: '2024-08-13', models: 'Grok-2' },
