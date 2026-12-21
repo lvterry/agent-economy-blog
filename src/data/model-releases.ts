@@ -42,6 +42,7 @@ export const modelReleases: ModelRelease[] = [
   { lab: 'OpenAI', date: '2026-11-05', models: 'GPT-6 Cyber（有限访问）', limited: true },
   { lab: 'OpenAI', date: '2026-11-14', models: 'GPT-6.2 Astra / Sol' },
   { lab: 'OpenAI', date: '2026-12-11', models: 'GPT-6.3 Astra' },
+  { lab: 'OpenAI', date: '2026-12-21', models: 'GPT-Ada（有限访问）', limited: true },
 
   { lab: 'Anthropic', date: '2024-03-04', models: 'Claude 3（Opus / Sonnet / Haiku）' },
   { lab: 'Anthropic', date: '2024-06-20', models: 'Claude 3.5 Sonnet' },
@@ -64,6 +65,7 @@ export const modelReleases: ModelRelease[] = [
   { lab: 'Anthropic', date: '2026-09-22', models: 'Claude Opus 5.5 / Sonnet 5.5' },
   { lab: 'Anthropic', date: '2026-10-08', models: 'Claude Haiku 5.5' },
   { lab: 'Anthropic', date: '2026-11-09', models: 'Claude Fable 5.2 / Mythos 5.2' },
+  { lab: 'Anthropic', date: '2026-12-21', models: 'Claude Opus 5.6 / Sonnet 5.6' },
 
   { lab: 'Google', date: '2024-02-15', models: 'Gemini 1.5 Pro' },
   { lab: 'Google', date: '2024-05-14', models: 'Gemini 1.5 Flash（Preview）' },
