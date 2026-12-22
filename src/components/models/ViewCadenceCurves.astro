@@ -1,0 +1,800 @@
+---
+import type { ModelReleaseAnalytics } from '../../lib/model-releases-stats';
+
+interface Props {
+  data: ModelReleaseAnalytics;
+}
+
+const { data } = Astro.props;
+
+const SVG_W = 1040;
+const SVG_H = 380;
+const PAD_L = 44;
+const PAD_R = 132;
+const PAD_T = 20;
+const PAD_B = 34;
+const PLOT_W = SVG_W - PAD_L - PAD_R;
+const PLOT_H = SVG_H - PAD_T - PAD_B;
+const Y_MAX = Math.ceil(data.maxLabTotal / 4) * 4;
+
+const xFor = (ratio: number) => Number((PAD_L + ratio * PLOT_W).toFixed(2));
+const yFor = (val: number) => Number((PAD_T + PLOT_H - (val / Y_MAX) * PLOT_H).toFixed(2));
+
+// Build step path for each lab
+const rawEndLabels = data.labs.map((lab) => {
+  const pts: string[] = [];
+  if (lab.releases.length > 0) {
+    const firstX = xFor(lab.releases[0].ratio);
+    const y0 = yFor(0);
+    pts.push(`M ${PAD_L} ${y0} L ${firstX} ${y0}`);
+    for (let i = 0; i < lab.releases.length; i++) {
+      const r = lab.releases[i];
+      const x = xFor(r.ratio);
+      const yPrev = yFor(i);
+      const yCurr = yFor(i + 1);
+      pts.push(`L ${x} ${yPrev} L ${x} ${yCurr}`);
+    }
+    const lastY = yFor(lab.total);
+    pts.push(`L ${PAD_L + PLOT_W} ${lastY}`);
+  }
+  return {
+    lab,
+    stepPath: pts.join(' '),
+    rawY: yFor(lab.total),
+    labelY: yFor(lab.total),
+  };
+});
+
+// Resolve right-side label vertical collisions cleanly
+const sortedLabels = [...rawEndLabels].sort((a, b) => a.rawY - b.rawY);
+const MIN_LABEL_GAP = 16;
+for (let i = 1; i < sortedLabels.length; i++) {
+  if (sortedLabels[i].labelY - sortedLabels[i - 1].labelY < MIN_LABEL_GAP) {
+    sortedLabels[i].labelY = sortedLabels[i - 1].labelY + MIN_LABEL_GAP;
+  }
+}
+const labelYMap = new Map(sortedLabels.map((s) => [s.lab.slug, s.labelY]));
+
+const series = rawEndLabels.map((s) => ({
+  ...s,
+  labelY: labelYMap.get(s.lab.slug) ?? s.rawY,
+}));
+
+const yTicks = Array.from({ length: Y_MAX / 4 + 1 }, (_, i) => i * 4);
+
+const yearMarkers = data.yearBoundaries.map((b) => ({
+  year: b.year,
+  x: xFor(b.ratio),
+  labelX: xFor(b.labelRatio),
+}));
+
+// Cap interval bars at 180 days visually so extreme 1-year droughts don't crush 10–30 day detail
+const CAP_DAYS = 180;
+
+const intervalCards = data.labs.map((lab) => {
+  const gaps = lab.releases
+    .filter((r) => r.daysSincePrev !== null)
+    .map((r) => ({
+      id: r.id,
+      date: r.date,
+      shortDate: r.shortDate,
+      year: r.year,
+      models: r.models,
+      shortName: r.shortName,
+      limited: r.limited,
+      days: r.daysSincePrev as number,
+      pct: Math.min(100, Math.round(((r.daysSincePrev as number) / CAP_DAYS) * 100)),
+      isCapped: (r.daysSincePrev as number) > CAP_DAYS,
+    }));
+  return {
+    lab,
+    gaps,
+  };
+});
+
+const safeDetailData = JSON.stringify(
+  data.labs.map((lab) => ({
+    lab: lab.lab,
+    slug: lab.slug,
+    cssVar: lab.cssVar,
+    total: lab.total,
+    avgGapEarly: lab.avgGapEarly,
+    avgGap2026: lab.avgGap2026,
+    releases: lab.releases.map((r) => ({
+      id: r.id,
+      date: r.date,
+      models: r.models,
+      shortName: r.shortName,
+      limited: r.limited,
+      daysSincePrev: r.daysSincePrev,
+      cumIndex: r.cumIndex,
+    })),
+  })),
+).replace(/</g, '\\u003c');
+---
+
+<div class="cc-root" data-cc-root>
+  <div class="cc-toolbar">
+    <div class="cc-pills" role="group" aria-label="按实验室聚焦">
+      <button type="button" class="cc-pill is-active" data-cc-select="all">全部</button>
+      {data.labs.map((lab) => (
+        <button
+          type="button"
+          class="cc-pill"
+          data-cc-select={lab.slug}
+          style={`--ink:${lab.cssVar}`}
+        >
+          <span class="cc-pill-dot" aria-hidden="true"></span>
+          <span>{lab.lab}</span>
+        </button>
+      ))}
+    </div>
+  </div>
+
+  <div class="cc-card">
+    <div class="cc-card-head">
+      <h3>累计发布</h3>
+      <div class="cc-live-readout" data-cc-readout aria-live="polite"></div>
+    </div>
+
+    <div class="cc-svg-scroll">
+      <svg
+        class="cc-svg"
+        viewBox={`0 0 ${SVG_W} ${SVG_H}`}
+        role="img"
+        aria-label="各实验室2024至2026年累计模型发布阶梯图"
+        data-cc-svg
+      >
+        {/* Horizontal Y gridlines */}
+        {yTicks.map((val) => {
+          const y = yFor(val);
+          return (
+            <g>
+              <line class="cc-grid-h" x1={PAD_L} x2={PAD_L + PLOT_W} y1={y} y2={y} />
+              <text class="cc-y-label" x={PAD_L - 10} y={y}>{val}</text>
+            </g>
+          );
+        })}
+
+        {/* Vertical Year dividers */}
+        {yearMarkers.map((ym, idx) => (
+          <g>
+            {idx > 0 && (
+              <line class="cc-grid-v" x1={ym.x} x2={ym.x} y1={PAD_T} y2={PAD_T + PLOT_H} />
+            )}
+            <text class="cc-x-label" x={ym.labelX} y={SVG_H - 10}>{ym.year}</text>
+          </g>
+        ))}
+
+        {/* Lab step paths and points */}
+        {series.map(({ lab, stepPath, rawY, labelY }) => (
+          <g class="cc-series" data-cc-series={lab.slug} style={`--ink:${lab.cssVar}`}>
+            <path class="cc-step-hit" d={stepPath} />
+            <path class="cc-step-line" d={stepPath} />
+
+            {lab.releases.map((r) => {
+              const cx = xFor(r.ratio);
+              const cy = yFor(r.cumIndex);
+              return (
+                <g
+                  class:list={['cc-pt', { 'is-limited': r.limited }]}
+                  data-cc-pt
+                  data-lab={lab.lab}
+                  data-slug={lab.slug}
+                  data-date={r.date}
+                  data-models={r.models}
+                  data-cum={r.cumIndex}
+                  data-gap={r.daysSincePrev ?? ''}
+                  data-limited={r.limited ? '1' : '0'}
+                  tabindex="0"
+                  role="button"
+                  aria-label={`${lab.lab} ${r.date} ${r.models} 第${r.cumIndex}次发布`}
+                >
+                  <circle cx={cx} cy={cy} r="8" fill="transparent" />
+                  <circle class="cc-pt-dot" cx={cx} cy={cy} r="3.4" />
+                </g>
+              );
+            })}
+
+            {/* Right-edge direct label */}
+            <path
+              class="cc-end-connector"
+              d={`M ${PAD_L + PLOT_W + 3} ${rawY} L ${PAD_L + PLOT_W + 14} ${labelY}`}
+            />
+            <text
+              class="cc-end-label"
+              x={PAD_L + PLOT_W + 18}
+              y={labelY}
+              data-cc-endlabel={lab.slug}
+            >
+              {lab.lab} · {lab.total}
+            </text>
+          </g>
+        ))}
+      </svg>
+    </div>
+  </div>
+
+  <div class="cc-card">
+    <div class="cc-card-head">
+      <h3 data-cc-lower-title>发布间隔（天）</h3>
+      <span class="cc-sub" data-cc-lower-sub></span>
+    </div>
+
+    {/* All-labs small multiples of interval bars */}
+    <div class="cc-gap-grid" data-cc-gap-grid>
+      {intervalCards.map(({ lab, gaps }) => (
+        <button
+          type="button"
+          class="cc-gap-card"
+          data-cc-gap-card={lab.slug}
+          style={`--ink:${lab.cssVar}`}
+        >
+          <div class="cc-gap-head">
+            <span class="cc-gap-lab">
+              <span class="cc-pill-dot" aria-hidden="true"></span>
+              {lab.lab}
+            </span>
+            <span class="cc-gap-stat">
+              {lab.avgGapEarly !== null && lab.avgGap2026 !== null
+                ? `${lab.avgGapEarly}→${lab.avgGap2026}天`
+                : lab.avgGap2026 !== null
+                  ? `${lab.avgGap2026}天`
+                  : ''}
+            </span>
+          </div>
+          <div class="cc-gap-bars" aria-hidden="true">
+            {gaps.map((g) => (
+              <div class="cc-gap-col" title={`${g.date} ${g.shortName} (+${g.days}天)`}>
+                <div
+                  class:list={['cc-gap-bar', { 'is-2026': g.year === 2026, 'is-capped': g.isCapped }]}
+                  style={`height:${Math.max(6, g.pct)}%`}
+                ></div>
+              </div>
+            ))}
+          </div>
+          <div class="cc-gap-foot">
+            <span>{gaps[0]?.days ?? '—'}天</span>
+            <span>{gaps[gaps.length - 1]?.days ?? '—'}天</span>
+          </div>
+        </button>
+      ))}
+    </div>
+
+    {/* Single-lab detailed interval chain (hidden in "all" mode) */}
+    <div class="cc-chain" data-cc-chain hidden></div>
+  </div>
+
+  <script type="application/json" data-cc-data set:html={safeDetailData}></script>
+</div>
+
+<style>
+  .cc-root {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+  }
+
+  .cc-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+  }
+
+  .cc-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+  }
+
+  .cc-pill {
+    appearance: none;
+    border: 1px solid var(--color-border);
+    background: transparent;
+    color: var(--color-text-secondary);
+    font-family: inherit;
+    font-size: 0.78rem;
+    font-weight: 500;
+    padding: 0.28rem 0.65rem;
+    border-radius: 999px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    transition: all 0.15s ease;
+  }
+
+  .cc-pill:hover {
+    border-color: var(--ink, var(--color-text));
+    color: var(--color-text);
+  }
+
+  .cc-pill.is-active {
+    background: var(--color-text);
+    color: var(--color-bg);
+    border-color: var(--color-text);
+  }
+
+  .cc-pill-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--ink);
+    flex: none;
+  }
+
+  .cc-pill.is-active .cc-pill-dot {
+    box-shadow: 0 0 0 1.5px var(--color-bg);
+  }
+
+  .cc-card {
+    border: 1px solid var(--color-border);
+    border-radius: 10px;
+    background: var(--color-card-bg);
+    padding: 1rem 1.1rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.8rem;
+  }
+
+  .cc-card-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.5rem 1rem;
+  }
+
+  .cc-card-head h3 {
+    font-size: 0.98rem;
+    font-weight: 650;
+    color: var(--color-text);
+    margin-bottom: 0.15rem;
+  }
+
+  .cc-sub {
+    font-size: 0.78rem;
+    color: var(--color-text-secondary);
+    line-height: 1.45;
+  }
+
+  .cc-live-readout {
+    min-height: 1.5rem;
+    font-size: 0.79rem;
+    color: var(--color-text-secondary);
+    font-variant-numeric: tabular-nums;
+    max-width: 100%;
+  }
+
+  .cc-live-readout :global(strong) {
+    color: var(--color-text);
+  }
+
+  .cc-svg-scroll {
+    overflow-x: auto;
+  }
+
+  .cc-svg {
+    display: block;
+    width: 100%;
+    min-width: 720px;
+    height: auto;
+    overflow: visible;
+  }
+
+  .cc-grid-h {
+    stroke: var(--color-border);
+    stroke-width: 1;
+  }
+
+  .cc-grid-v {
+    stroke: var(--color-border);
+    stroke-width: 1;
+    stroke-dasharray: 3 3;
+  }
+
+  .cc-y-label {
+    fill: var(--color-text-muted);
+    font-size: 11px;
+    text-anchor: end;
+    dominant-baseline: central;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .cc-x-label {
+    fill: var(--color-text);
+    font-size: 12px;
+    font-weight: 600;
+    text-anchor: middle;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .cc-series {
+    transition: opacity 0.18s ease;
+  }
+
+  .cc-series.is-dim {
+    opacity: 0.14;
+  }
+
+  .cc-step-hit {
+    fill: none;
+    stroke: transparent;
+    stroke-width: 12;
+    cursor: pointer;
+  }
+
+  .cc-step-line {
+    fill: none;
+    stroke: var(--ink);
+    stroke-width: 2;
+    stroke-linejoin: round;
+    pointer-events: none;
+  }
+
+  .cc-series.is-focus .cc-step-line {
+    stroke-width: 2.8;
+  }
+
+  .cc-pt {
+    cursor: pointer;
+  }
+
+  .cc-pt:focus {
+    outline: none;
+  }
+
+  .cc-pt-dot {
+    fill: var(--ink);
+    stroke: var(--color-bg);
+    stroke-width: 1.4;
+    transition: r 0.12s ease;
+  }
+
+  .cc-pt.is-limited .cc-pt-dot {
+    fill: var(--color-bg);
+    stroke: var(--ink);
+    stroke-width: 1.65;
+    stroke-dasharray: 2 1.6;
+  }
+
+  .cc-pt:hover .cc-pt-dot,
+  .cc-pt:focus-visible .cc-pt-dot,
+  .cc-series.is-focus .cc-pt-dot {
+    r: 4.6;
+  }
+
+  .cc-end-connector {
+    fill: none;
+    stroke: color-mix(in oklch, var(--ink) 55%, transparent);
+    stroke-width: 1;
+  }
+
+  .cc-end-label {
+    fill: var(--ink);
+    font-size: 11.5px;
+    font-weight: 650;
+    dominant-baseline: central;
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+  }
+
+  .cc-gap-grid[hidden],
+  .cc-chain[hidden] {
+    display: none;
+  }
+
+  .cc-gap-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0.75rem;
+  }
+
+  .cc-gap-card {
+    appearance: none;
+    text-align: left;
+    font-family: inherit;
+    border: 1px solid var(--color-border);
+    border-radius: 8px;
+    background: var(--color-surface-elevated);
+    padding: 0.65rem 0.7rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+    cursor: pointer;
+    transition: border-color 0.15s ease, transform 0.15s ease;
+  }
+
+  .cc-gap-card:hover {
+    border-color: var(--ink);
+    transform: translateY(-1px);
+  }
+
+  .cc-gap-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.3rem;
+    font-size: 0.76rem;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .cc-gap-lab {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    font-weight: 650;
+    color: var(--color-text);
+  }
+
+  .cc-gap-stat {
+    font-size: 0.7rem;
+    color: var(--color-text-secondary);
+  }
+
+  .cc-gap-bars {
+    height: 58px;
+    display: flex;
+    align-items: flex-end;
+    gap: 3px;
+    padding-top: 4px;
+    border-bottom: 1px solid var(--color-border);
+  }
+
+  .cc-gap-col {
+    flex: 1;
+    height: 100%;
+    display: flex;
+    align-items: flex-end;
+    min-width: 4px;
+  }
+
+  .cc-gap-bar {
+    width: 100%;
+    border-radius: 2px 2px 0 0;
+    background: color-mix(in oklch, var(--ink) 38%, var(--color-border));
+  }
+
+  .cc-gap-bar.is-2026 {
+    background: var(--ink);
+  }
+
+  .cc-gap-bar.is-capped {
+    background-image: repeating-linear-gradient(
+      -45deg,
+      transparent,
+      transparent 3px,
+      rgba(255, 255, 255, 0.35) 3px,
+      rgba(255, 255, 255, 0.35) 6px
+    );
+  }
+
+  .cc-gap-foot {
+    display: flex;
+    justify-content: space-between;
+    font-size: 0.68rem;
+    color: var(--color-text-muted);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .cc-chain {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+  }
+
+  .cc-chain :global(.cc-chain-row) {
+    display: grid;
+    grid-template-columns: 82px minmax(160px, 240px) minmax(120px, 1fr) 64px;
+    align-items: center;
+    gap: 0.65rem;
+    font-size: 0.78rem;
+    font-variant-numeric: tabular-nums;
+    padding: 0.25rem 0;
+    border-bottom: 1px solid color-mix(in srgb, var(--color-border) 55%, transparent);
+  }
+
+  .cc-chain :global(.cc-chain-row:last-child) {
+    border-bottom: none;
+  }
+
+  .cc-chain :global(.cc-chain-date) {
+    color: var(--color-text-muted);
+  }
+
+  .cc-chain :global(.cc-chain-name) {
+    color: var(--color-text);
+    font-weight: 500;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .cc-chain :global(.cc-chain-bar-wrap) {
+    height: 10px;
+    background: var(--color-surface-elevated);
+    border-radius: 999px;
+    overflow: hidden;
+  }
+
+  .cc-chain :global(.cc-chain-bar) {
+    height: 100%;
+    border-radius: 999px;
+    background: var(--ink);
+  }
+
+  .cc-chain :global(.cc-chain-days) {
+    text-align: right;
+    font-weight: 600;
+    color: var(--color-text-secondary);
+  }
+
+  @media (max-width: 960px) {
+    .cc-gap-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  @media (max-width: 640px) {
+    .cc-gap-grid {
+      grid-template-columns: 1fr;
+    }
+
+    .cc-chain :global(.cc-chain-row) {
+      grid-template-columns: 74px minmax(0, 1fr) 56px;
+    }
+
+    .cc-chain :global(.cc-chain-bar-wrap) {
+      display: none;
+    }
+  }
+</style>
+
+<script>
+  interface CcLab {
+    lab: string;
+    slug: string;
+    cssVar: string;
+    total: number;
+    avgGapEarly: number | null;
+    avgGap2026: number | null;
+    releases: Array<{
+      id: string;
+      date: string;
+      models: string;
+      shortName: string;
+      limited: boolean;
+      daysSincePrev: number | null;
+      cumIndex: number;
+    }>;
+  }
+
+  function escapeHtml(s: string) {
+    return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+
+  function initCadenceCurves() {
+    const root = document.querySelector<HTMLElement>('[data-cc-root]');
+    if (!root || root.dataset.bound === '1') return;
+    root.dataset.bound = '1';
+
+    const dataEl = root.querySelector<HTMLScriptElement>('[data-cc-data]');
+    const readout = root.querySelector<HTMLElement>('[data-cc-readout]');
+    const gapGrid = root.querySelector<HTMLElement>('[data-cc-gap-grid]');
+    const chainEl = root.querySelector<HTMLElement>('[data-cc-chain]');
+    const lowerTitle = root.querySelector<HTMLElement>('[data-cc-lower-title]');
+    const lowerSub = root.querySelector<HTMLElement>('[data-cc-lower-sub]');
+    if (!dataEl || !readout || !gapGrid || !chainEl || !lowerTitle || !lowerSub) return;
+
+    const labs: CcLab[] = JSON.parse(dataEl.textContent || '[]');
+    const labMap = new Map(labs.map((l) => [l.slug, l]));
+    const pills = [...root.querySelectorAll<HTMLButtonElement>('[data-cc-select]')];
+    const seriesEls = [...root.querySelectorAll<SVGGElement>('[data-cc-series]')];
+
+    let focusedSlug = 'all';
+
+    function renderFocus(slug: string) {
+      focusedSlug = slug;
+      for (const p of pills) {
+        p.classList.toggle('is-active', p.dataset.ccSelect === slug);
+      }
+      for (const s of seriesEls) {
+        const isSelf = s.dataset.ccSeries === slug;
+        s.classList.toggle('is-focus', slug !== 'all' && isSelf);
+        s.classList.toggle('is-dim', slug !== 'all' && !isSelf);
+      }
+
+      if (slug === 'all') {
+        gapGrid!.hidden = false;
+        chainEl!.hidden = true;
+        lowerTitle!.textContent = '发布间隔（天）';
+        lowerSub!.textContent = '';
+        return;
+      }
+
+      const lab = labMap.get(slug);
+      if (!lab) return;
+
+      gapGrid!.hidden = true;
+      chainEl!.hidden = false;
+      lowerTitle!.textContent = `${lab.lab} · ${lab.total} 次`;
+      const summary =
+        lab.avgGapEarly !== null && lab.avgGap2026 !== null
+          ? `${lab.avgGapEarly}→${lab.avgGap2026}天`
+          : lab.avgGap2026 !== null
+            ? `${lab.avgGap2026}天`
+            : '';
+      lowerSub!.textContent = summary;
+
+      const maxGap = Math.max(
+        30,
+        ...lab.releases.map((r) => Math.min(200, r.daysSincePrev ?? 0)),
+      );
+
+      const rowsHtml = [...lab.releases]
+        .reverse()
+        .map((r) => {
+          const days = r.daysSincePrev;
+          const pct = days === null ? 0 : Math.min(100, Math.round((Math.min(200, days) / maxGap) * 100));
+          const daysLabel = days === null ? '首次' : `+${days}天`;
+          const limTag = r.limited ? ' · 有限访问' : '';
+          return `
+            <div class="cc-chain-row" style="--ink:${lab.cssVar}">
+              <span class="cc-chain-date">${r.date}</span>
+              <span class="cc-chain-name" title="${escapeHtml(r.models)}">${escapeHtml(r.shortName)}${limTag}</span>
+              <div class="cc-chain-bar-wrap" aria-hidden="true">
+                ${days !== null ? `<div class="cc-chain-bar" style="width:${Math.max(4, pct)}%"></div>` : ''}
+              </div>
+              <span class="cc-chain-days">${daysLabel}</span>
+            </div>
+          `;
+        })
+        .join('');
+      chainEl!.innerHTML = rowsHtml;
+    }
+
+    for (const pill of pills) {
+      pill.addEventListener('click', () => {
+        renderFocus(pill.dataset.ccSelect || 'all');
+      });
+    }
+
+    for (const s of seriesEls) {
+      const slug = s.dataset.ccSeries || '';
+      const hit = s.querySelector('.cc-step-hit');
+      const endLbl = s.querySelector('[data-cc-endlabel]');
+      const toggle = () => renderFocus(focusedSlug === slug ? 'all' : slug);
+      hit?.addEventListener('click', toggle);
+      endLbl?.addEventListener('click', toggle);
+    }
+
+    for (const card of root.querySelectorAll<HTMLButtonElement>('[data-cc-gap-card]')) {
+      card.addEventListener('click', () => {
+        renderFocus(card.dataset.ccGapCard || 'all');
+      });
+    }
+
+    for (const pt of root.querySelectorAll<SVGGElement>('[data-cc-pt]')) {
+      const show = () => {
+        const lab = pt.dataset.lab || '';
+        const date = pt.dataset.date || '';
+        const models = pt.dataset.models || '';
+        const gap = pt.dataset.gap;
+        const limited = pt.dataset.limited === '1' ? ' · 有限' : '';
+        const gapStr = gap ? ` · +${gap}天` : '';
+        readout.innerHTML = `<strong>${escapeHtml(lab)}</strong> · ${date} · <strong>${escapeHtml(models)}</strong>${gapStr}${limited}`;
+      };
+      pt.addEventListener('pointerenter', show);
+      pt.addEventListener('focus', show);
+      pt.addEventListener('click', (e) => {
+        e.stopPropagation();
+        show();
+      });
+    }
+  }
+
+  initCadenceCurves();
+  document.addEventListener('astro:page-load', initCadenceCurves);
+</script>

@@ -1,0 +1,707 @@
+---
+import type { ModelReleaseAnalytics } from '../../lib/model-releases-stats';
+
+interface Props {
+  data: ModelReleaseAnalytics;
+}
+
+const { data } = Astro.props;
+
+const SVG_W = 520;
+const SVG_H = 104;
+const PAD_L = 8;
+const PAD_R = 8;
+const PLOT_W = SVG_W - PAD_L - PAD_R;
+const CURVE_TOP = 14;
+const BASELINE_Y = 74;
+const CURVE_H = BASELINE_Y - CURVE_TOP;
+const AXIS_Y = 95;
+
+function xFor(ratio: number): number {
+  return Number((PAD_L + ratio * PLOT_W).toFixed(2));
+}
+
+function buildAreaAndLine(points: Array<{ ratio: number; count: number }>, maxVal: number) {
+  const coords = points.map((p) => {
+    const x = xFor(p.ratio);
+    const y = Number((BASELINE_Y - (p.count / Math.max(maxVal, 1)) * CURVE_H).toFixed(2));
+    return { x, y };
+  });
+  const line = coords.map((c, i) => `${i === 0 ? 'M' : 'L'} ${c.x} ${c.y}`).join(' ');
+  const first = coords[0];
+  const last = coords[coords.length - 1];
+  const area = `${line} L ${last.x} ${BASELINE_Y} L ${first.x} ${BASELINE_Y} Z`;
+  return { line, area };
+}
+
+const cards = data.labs.map((lab) => {
+  const { line, area } = buildAreaAndLine(lab.rolling90, data.maxRolling90);
+  const byYear = [2026, 2025, 2024]
+    .map((year) => ({
+      year,
+      items: lab.releasesDesc.filter((r) => r.year === year),
+    }))
+    .filter((g) => g.items.length > 0);
+
+  let cadenceSummary = '';
+  if (lab.avgGapEarly !== null && lab.avgGap2026 !== null) {
+    cadenceSummary = `${lab.avgGapEarly}→${lab.avgGap2026}天`;
+  } else if (lab.avgGap2026 !== null) {
+    cadenceSummary = `${lab.avgGap2026}天`;
+  }
+
+  return {
+    ...lab,
+    line,
+    area,
+    byYear,
+    cadenceSummary,
+  };
+});
+
+const yearTicks = data.yearBoundaries.map((b) => ({
+  year: b.year,
+  x: xFor(b.ratio),
+  labelX: xFor(b.labelRatio),
+}));
+---
+
+<div class="sm-root" data-sm-root>
+  <div class="sm-grid">
+    {cards.map((card) => (
+      <article class="sm-card" data-sm-card={card.slug} style={`--ink:${card.cssVar}`}>
+        <header class="sm-card-head">
+          <div class="sm-lab-title">
+            <span class="sm-swatch" aria-hidden="true"></span>
+            <h3>{card.lab}</h3>
+          </div>
+          <div class="sm-metrics">
+            {card.cadenceSummary && <span class="sm-pace" title="平均发布间隔变化">{card.cadenceSummary}</span>}
+          </div>
+        </header>
+
+        <div class="sm-chart-wrap">
+          <svg
+            class="sm-svg"
+            viewBox={`0 0 ${SVG_W} ${SVG_H}`}
+            role="img"
+            aria-label={`${card.lab} 2024至2026年模型发布节奏，共${card.total}次发布`}
+            data-sm-svg={card.slug}
+            data-pad-l={PAD_L}
+            data-plot-w={PLOT_W}
+          >
+            {yearTicks.map((yt, idx) => (
+              <g>
+                {idx > 0 && (
+                  <line
+                    class="sm-year-rule"
+                    x1={yt.x}
+                    x2={yt.x}
+                    y1={CURVE_TOP - 4}
+                    y2={BASELINE_Y + 4}
+                  />
+                )}
+                <text class="sm-year-label" x={yt.labelX} y={AXIS_Y}>
+                  {yt.year}
+                </text>
+              </g>
+            ))}
+
+            <line class="sm-baseline" x1={PAD_L} x2={SVG_W - PAD_R} y1={BASELINE_Y} y2={BASELINE_Y} />
+
+            <path class="sm-area" d={card.area} />
+            <path class="sm-curve" d={card.line} />
+
+            <line
+              class="sm-crosshair"
+              data-sm-crosshair
+              x1={PAD_L}
+              x2={PAD_L}
+              y1={CURVE_TOP - 4}
+              y2={BASELINE_Y + 4}
+            />
+
+            <g class="sm-dots">
+              {card.releases.map((r) => {
+                const cx = xFor(r.ratio);
+                return (
+                  <g
+                    class:list={['sm-dot-group', { 'is-limited': r.limited }]}
+                    data-sm-dot={r.id}
+                    data-ratio={r.ratio}
+                    data-date={r.date}
+                    data-models={r.models}
+                    data-gap={r.daysSincePrev ?? ''}
+                    data-limited={r.limited ? '1' : '0'}
+                    tabindex="0"
+                    role="button"
+                    aria-label={`${card.lab} ${r.date} ${r.models}`}
+                  >
+                    <line class="sm-stem" x1={cx} x2={cx} y1={BASELINE_Y - 12} y2={BASELINE_Y} />
+                    <circle class="sm-dot-hit" cx={cx} cy={BASELINE_Y} r="9" fill="transparent" />
+                    <circle class="sm-dot" cx={cx} cy={BASELINE_Y} r="3.8" />
+                  </g>
+                );
+              })}
+            </g>
+          </svg>
+
+          <div class="sm-readout-row">
+            <div class="sm-readout" data-sm-readout aria-live="polite">
+              <span class="sm-readout-empty">
+                {card.releasesDesc[0]?.shortDate} {card.releasesDesc[0]?.shortName}
+              </span>
+            </div>
+            <button
+              type="button"
+              class="sm-toggle"
+              data-sm-toggle
+              aria-expanded="false"
+              aria-controls={`sm-years-${card.slug}`}
+            >
+              <span>明细</span>
+              <svg class="sm-toggle-icon" viewBox="0 0 12 12" width="10" height="10" aria-hidden="true">
+                <path d="M2.5 4.5L6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="sm-years" id={`sm-years-${card.slug}`} data-sm-years hidden>
+          {card.byYear.map((group) => (
+            <div class="sm-year-row">
+              <span class="sm-year-tag">{group.year}</span>
+              <div class="sm-chips">
+                {group.items.map((r) => (
+                  <button
+                    type="button"
+                    class:list={['sm-chip', { 'is-limited': r.limited }]}
+                    data-sm-chip={r.id}
+                    data-card={card.slug}
+                    data-date={r.date}
+                    data-models={r.models}
+                    data-gap={r.daysSincePrev ?? ''}
+                    data-limited={r.limited ? '1' : '0'}
+                  >
+                    <span class="sm-chip-date">{r.shortDate}</span>
+                    <span class="sm-chip-name">{r.shortName}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      </article>
+    ))}
+  </div>
+</div>
+
+<style>
+  .sm-intro {
+    margin-bottom: 1rem;
+  }
+
+  .sm-hint {
+    font-size: 0.84rem;
+    color: var(--color-text-secondary);
+    line-height: 1.55;
+  }
+
+  .sm-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1rem;
+    align-items: start;
+  }
+
+  .sm-card {
+    border: 1px solid var(--color-border);
+    border-radius: 10px;
+    background: var(--color-card-bg);
+    padding: 0.95rem 1rem 0.9rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.65rem;
+    transition: border-color 0.2s ease;
+  }
+
+  .sm-card:hover {
+    border-color: color-mix(in oklch, var(--ink) 45%, var(--color-border));
+  }
+
+  .sm-card-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.35rem 0.75rem;
+  }
+
+  .sm-lab-title {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+  }
+
+  .sm-swatch {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: var(--ink);
+    flex: none;
+  }
+
+  .sm-lab-title h3 {
+    font-size: 1rem;
+    font-weight: 650;
+    line-height: 1.2;
+    color: var(--color-text);
+  }
+
+  .sm-lab-sub {
+    font-size: 0.75rem;
+    color: var(--color-text-muted);
+  }
+
+  .sm-metrics {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-size: 0.75rem;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .sm-pace {
+    padding: 0.12rem 0.48rem;
+    border-radius: 999px;
+    background: color-mix(in oklch, var(--ink) 11%, transparent);
+    color: var(--color-text);
+    font-weight: 500;
+    white-space: nowrap;
+  }
+
+  .sm-chart-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+  }
+
+  .sm-svg {
+    display: block;
+    width: 100%;
+    height: auto;
+    overflow: visible;
+    cursor: crosshair;
+  }
+
+  .sm-year-rule {
+    stroke: var(--color-border);
+    stroke-width: 1;
+    stroke-dasharray: 2 3;
+  }
+
+  .sm-year-label {
+    fill: var(--color-text-muted);
+    font-size: 10.5px;
+    text-anchor: middle;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .sm-baseline {
+    stroke: var(--color-rule);
+    stroke-width: 1;
+  }
+
+  .sm-area {
+    fill: color-mix(in oklch, var(--ink) 13%, transparent);
+  }
+
+  .sm-curve {
+    fill: none;
+    stroke: var(--ink);
+    stroke-width: 1.65;
+    stroke-linejoin: round;
+    stroke-linecap: round;
+  }
+
+  .sm-crosshair {
+    stroke: var(--color-text-muted);
+    stroke-width: 1;
+    stroke-dasharray: 2 2;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .sm-crosshair.is-visible {
+    opacity: 0.85;
+  }
+
+  .sm-stem {
+    stroke: color-mix(in oklch, var(--ink) 45%, transparent);
+    stroke-width: 1;
+    opacity: 0.45;
+    transition: opacity 0.12s ease;
+  }
+
+  .sm-dot {
+    fill: var(--ink);
+    stroke: var(--color-bg);
+    stroke-width: 1.4;
+    transition: r 0.12s ease, stroke-width 0.12s ease;
+  }
+
+  .sm-dot-group {
+    cursor: pointer;
+  }
+
+  .sm-dot-group:focus {
+    outline: none;
+  }
+
+  .sm-dot-group.is-limited .sm-dot {
+    fill: var(--color-bg);
+    stroke: var(--ink);
+    stroke-width: 1.65;
+    stroke-dasharray: 2.2 1.8;
+  }
+
+  .sm-dot-group.is-active .sm-dot,
+  .sm-dot-group:focus-visible .sm-dot {
+    r: 5.8;
+    stroke-width: 2;
+  }
+
+  .sm-dot-group.is-active .sm-stem {
+    opacity: 1;
+    stroke: var(--ink);
+    stroke-width: 1.5;
+  }
+
+  .sm-readout-row {
+    display: flex;
+    align-items: stretch;
+    gap: 0.4rem;
+  }
+
+  .sm-readout {
+    flex: 1;
+    min-width: 0;
+    min-height: 1.45rem;
+    padding: 0.18rem 0.5rem;
+    border-radius: 6px;
+    background: var(--color-surface-elevated);
+    font-size: 0.78rem;
+    line-height: 1.4;
+    color: var(--color-text);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .sm-toggle {
+    appearance: none;
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.18rem 0.5rem;
+    border: 1px solid var(--color-border);
+    border-radius: 6px;
+    background: transparent;
+    color: var(--color-text-secondary);
+    font-family: inherit;
+    font-size: 0.74rem;
+    line-height: 1.4;
+    cursor: pointer;
+    transition: border-color 0.12s ease, color 0.12s ease, background-color 0.12s ease;
+  }
+
+  .sm-toggle:hover {
+    border-color: var(--ink);
+    color: var(--color-text);
+  }
+
+  .sm-toggle[aria-expanded='true'] {
+    background: color-mix(in oklch, var(--ink) 12%, transparent);
+    border-color: color-mix(in oklch, var(--ink) 50%, var(--color-border));
+    color: var(--color-text);
+  }
+
+  .sm-toggle-icon {
+    transition: transform 0.15s ease;
+  }
+
+  .sm-toggle[aria-expanded='true'] .sm-toggle-icon {
+    transform: rotate(180deg);
+  }
+
+  .sm-readout-empty {
+    color: var(--color-text-secondary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .sm-readout :global(.sm-r-date) {
+    font-weight: 600;
+    color: var(--color-text);
+    flex: none;
+  }
+
+  .sm-readout :global(.sm-r-name) {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .sm-readout :global(.sm-r-gap) {
+    color: var(--color-text-muted);
+    font-size: 0.74rem;
+    flex: none;
+  }
+
+  .sm-years {
+    display: flex;
+    flex-direction: column;
+    gap: 0.42rem;
+    padding-top: 0.55rem;
+    border-top: 1px solid var(--color-border);
+  }
+
+  .sm-years[hidden] {
+    display: none;
+  }
+
+  .sm-year-row {
+    display: grid;
+    grid-template-columns: 38px minmax(0, 1fr);
+    gap: 0.45rem;
+    align-items: start;
+  }
+
+  .sm-year-tag {
+    font-size: 0.72rem;
+    font-weight: 600;
+    color: var(--color-text-muted);
+    font-variant-numeric: tabular-nums;
+    padding-top: 0.18rem;
+  }
+
+  .sm-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.28rem;
+  }
+
+  .sm-chip {
+    appearance: none;
+    border: 1px solid var(--color-border);
+    background: transparent;
+    color: var(--color-text);
+    border-radius: 5px;
+    padding: 0.13rem 0.42rem;
+    font-family: inherit;
+    font-size: 0.74rem;
+    line-height: 1.35;
+    display: inline-flex;
+    align-items: baseline;
+    gap: 0.3rem;
+    cursor: pointer;
+    text-align: left;
+    transition: background-color 0.12s ease, border-color 0.12s ease;
+  }
+
+  .sm-chip.is-limited {
+    border-style: dashed;
+    border-color: color-mix(in oklch, var(--ink) 55%, var(--color-border));
+  }
+
+  .sm-chip:hover,
+  .sm-chip.is-active {
+    background: color-mix(in oklch, var(--ink) 14%, transparent);
+    border-color: var(--ink);
+  }
+
+  .sm-chip-date {
+    font-size: 0.69rem;
+    color: var(--color-text-muted);
+    font-variant-numeric: tabular-nums;
+    flex: none;
+  }
+
+  .sm-chip-name {
+    color: var(--color-text);
+    font-weight: 450;
+  }
+
+  @media (max-width: 860px) {
+    .sm-grid {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>
+
+<script>
+  function initSmallMultiples() {
+    const root = document.querySelector<HTMLElement>('[data-sm-root]');
+    if (!root || root.dataset.bound === '1') return;
+    root.dataset.bound = '1';
+
+    const cards = [...root.querySelectorAll<HTMLElement>('[data-sm-card]')];
+    const svgs = cards.map((card) => ({
+      card,
+      slug: card.dataset.smCard || '',
+      svg: card.querySelector<SVGSVGElement>('[data-sm-svg]')!,
+      crosshair: card.querySelector<SVGLineElement>('[data-sm-crosshair]')!,
+      readout: card.querySelector<HTMLElement>('[data-sm-readout]')!,
+      defaultReadout: card.querySelector<HTMLElement>('[data-sm-readout]')?.innerHTML || '',
+      dots: [...card.querySelectorAll<SVGGElement>('[data-sm-dot]')],
+      chips: [...card.querySelectorAll<HTMLButtonElement>('[data-sm-chip]')],
+    }));
+
+    function setActiveRelease(
+      entry: (typeof svgs)[number],
+      id: string | null,
+      date?: string,
+      models?: string,
+      gap?: string,
+      limited?: string,
+    ) {
+      for (const d of entry.dots) d.classList.toggle('is-active', d.dataset.smDot === id);
+      for (const c of entry.chips) c.classList.toggle('is-active', c.dataset.smChip === id);
+      if (!id || !date || !models) {
+        entry.readout.innerHTML = entry.defaultReadout;
+        return;
+      }
+      const gapText = gap ? `+${gap}天` : '';
+      const limText = limited === '1' ? ' · 有限' : '';
+      entry.readout.innerHTML = `<span class="sm-r-date">${date}</span><span class="sm-r-name">${escapeHtml(models)}</span><span class="sm-r-gap">${gapText}${limText}</span>`;
+    }
+
+    function escapeHtml(str: string) {
+      return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    }
+
+    function syncCrosshair(ratio: number | null) {
+      for (const entry of svgs) {
+        const padL = Number(entry.svg.dataset.padL);
+        const plotW = Number(entry.svg.dataset.plotW);
+        if (ratio === null) {
+          entry.crosshair.classList.remove('is-visible');
+          setActiveRelease(entry, null);
+          continue;
+        }
+        const x = padL + ratio * plotW;
+        entry.crosshair.setAttribute('x1', x.toFixed(2));
+        entry.crosshair.setAttribute('x2', x.toFixed(2));
+        entry.crosshair.classList.add('is-visible');
+
+        // Highlight nearest release within ~38 days (~0.035 ratio) across every card
+        let nearest: SVGGElement | null = null;
+        let minDist = 0.036;
+        for (const d of entry.dots) {
+          const dist = Math.abs(Number(d.dataset.ratio) - ratio);
+          if (dist < minDist) {
+            minDist = dist;
+            nearest = d;
+          }
+        }
+        if (nearest) {
+          setActiveRelease(
+            entry,
+            nearest.dataset.smDot || null,
+            nearest.dataset.date,
+            nearest.dataset.models,
+            nearest.dataset.gap,
+            nearest.dataset.limited,
+          );
+        } else {
+          setActiveRelease(entry, null);
+        }
+      }
+    }
+
+    for (const entry of svgs) {
+      const toggleBtn = entry.card.querySelector<HTMLButtonElement>('[data-sm-toggle]');
+      const yearsEl = entry.card.querySelector<HTMLElement>('[data-sm-years]');
+      if (toggleBtn && yearsEl) {
+        toggleBtn.addEventListener('click', () => {
+          const expanded = toggleBtn.getAttribute('aria-expanded') === 'true';
+          toggleBtn.setAttribute('aria-expanded', expanded ? 'false' : 'true');
+          yearsEl.hidden = expanded;
+        });
+      }
+
+      entry.svg.addEventListener('pointermove', (event) => {
+        if (event.pointerType === 'touch') return;
+        const rect = entry.svg.getBoundingClientRect();
+        const padL = Number(entry.svg.dataset.padL);
+        const plotW = Number(entry.svg.dataset.plotW);
+        const vbW = entry.svg.viewBox.baseVal.width;
+        const localX = ((event.clientX - rect.left) / rect.width) * vbW;
+        const ratio = Math.max(0, Math.min(1, (localX - padL) / plotW));
+        syncCrosshair(ratio);
+      });
+
+      entry.svg.addEventListener('pointerleave', () => {
+        syncCrosshair(null);
+      });
+
+      for (const dot of entry.dots) {
+        const activate = () => {
+          const ratio = Number(dot.dataset.ratio);
+          syncCrosshair(ratio);
+          setActiveRelease(
+            entry,
+            dot.dataset.smDot || null,
+            dot.dataset.date,
+            dot.dataset.models,
+            dot.dataset.gap,
+            dot.dataset.limited,
+          );
+        };
+        dot.addEventListener('click', activate);
+        dot.addEventListener('focus', activate);
+      }
+
+      for (const chip of entry.chips) {
+        const activate = () => {
+          const id = chip.dataset.smChip || null;
+          const dot = entry.dots.find((d) => d.dataset.smDot === id);
+          if (dot) {
+            const ratio = Number(dot.dataset.ratio);
+            const padL = Number(entry.svg.dataset.padL);
+            const plotW = Number(entry.svg.dataset.plotW);
+            const x = padL + ratio * plotW;
+            entry.crosshair.setAttribute('x1', x.toFixed(2));
+            entry.crosshair.setAttribute('x2', x.toFixed(2));
+            entry.crosshair.classList.add('is-visible');
+          }
+          setActiveRelease(
+            entry,
+            id,
+            chip.dataset.date,
+            chip.dataset.models,
+            chip.dataset.gap,
+            chip.dataset.limited,
+          );
+        };
+        chip.addEventListener('pointerenter', activate);
+        chip.addEventListener('focus', activate);
+        chip.addEventListener('click', activate);
+      }
+
+      entry.card.addEventListener('pointerleave', () => {
+        entry.crosshair.classList.remove('is-visible');
+        setActiveRelease(entry, null);
+      });
+    }
+  }
+
+  initSmallMultiples();
+  document.addEventListener('astro:page-load', initSmallMultiples);
+</script>

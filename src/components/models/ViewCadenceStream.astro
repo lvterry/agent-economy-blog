@@ -1,0 +1,514 @@
+---
+import { labOrder } from '../../data/model-releases';
+import { LAB_META, type ModelReleaseAnalytics } from '../../lib/model-releases-stats';
+
+interface Props {
+  data: ModelReleaseAnalytics;
+}
+
+const { data } = Astro.props;
+
+const activeMonthsDesc = data.monthsDesc.filter((m) => m.total > 0);
+---
+
+<div class="cs-root" data-cs-root>
+  {/* Top Overview: 36-Month Stacked Unit-Block Rhythm Chart */}
+  <div class="cs-overview">
+    <div class="cs-overview-head">
+      <h3>月度发布</h3>
+      <div class="cs-year-totals">
+        <span>2024: <strong>{data.totalsByYear[2024]}</strong></span>
+        <span>2025: <strong>{data.totalsByYear[2025]}</strong></span>
+        <span>2026: <strong>{data.totalsByYear[2026]}</strong></span>
+      </div>
+    </div>
+
+    <div class="cs-bars-scroll">
+      <div class="cs-bars" role="group" aria-label="2024至2026年各月模型发布数量">
+        {data.monthsAsc.map((m) => {
+          const orderedBlocks = [...m.releases].sort((a, b) => a.labIndex - b.labIndex);
+          return (
+            <button
+              type="button"
+              class:list={['cs-month-col', { 'is-jan': m.month === 1 && m.year > 2024, 'is-empty': m.total === 0 }]}
+              data-cs-month-btn={m.key}
+              aria-label={`${m.label}，共 ${m.total} 次发布`}
+              title={`${m.label}：${m.total} 次发布`}
+            >
+              <span class="cs-stack" aria-hidden="true">
+                {orderedBlocks.map((r) => (
+                  <span
+                    class:list={['cs-block', { 'is-limited': r.limited }]}
+                    data-cs-block-lab={LAB_META[r.lab].slug}
+                    style={`--ink:${LAB_META[r.lab].cssVar}`}
+                    title={`${r.lab} · ${r.date} · ${r.models}`}
+                  ></span>
+                ))}
+              </span>
+              <span class="cs-col-axis">
+                {m.month === 1 ? <strong>{m.year}</strong> : m.month % 3 === 1 ? `${m.month}月` : ''}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+
+    <div class="cs-filters">
+      <div class="cs-lab-pills" role="group" aria-label="按实验室筛选">
+        <button type="button" class="cs-lab-pill is-active" data-cs-lab="all">
+          全部
+        </button>
+        {labOrder.map((lab) => (
+          <button
+            type="button"
+            class="cs-lab-pill"
+            data-cs-lab={LAB_META[lab].slug}
+            style={`--ink:${LAB_META[lab].cssVar}`}
+          >
+            <span class="cs-dot" aria-hidden="true"></span>
+            <span>{lab}</span>
+          </button>
+        ))}
+      </div>
+      <button type="button" class="cs-clear-month" data-cs-clear-month hidden>
+        清除月份筛选 ✕
+      </button>
+    </div>
+  </div>
+
+  {/* Bottom Editorial Chronological Stream */}
+  <div class="cs-feed" data-cs-feed>
+    {activeMonthsDesc.map((m) => (
+      <section class="cs-month-group" data-cs-month-group={m.key}>
+        <header class="cs-month-head">
+          <div class="cs-month-title">
+            <h4>{m.label}</h4>
+          </div>
+        </header>
+
+        <ul class="cs-release-list">
+          {m.releases.map((r) => (
+            <li
+              class="cs-release-row"
+              data-cs-row
+              data-lab={LAB_META[r.lab].slug}
+              style={`--ink:${LAB_META[r.lab].cssVar}`}
+            >
+              <span class="cs-row-date">{r.shortDate}</span>
+              <span class="cs-row-lab">
+                <span class="cs-dot" aria-hidden="true"></span>
+                <span>{r.lab}</span>
+              </span>
+              <span class="cs-row-model">
+                <span class="cs-model-text">{r.shortName}</span>
+                {r.limited && <span class="cs-limited-badge">有限访问</span>}
+              </span>
+              <span class="cs-row-gap">
+                {r.daysSincePrev === null ? '首次' : `+${r.daysSincePrev}天`}
+              </span>
+            </li>
+          ))}
+        </ul>
+      </section>
+    ))}
+  </div>
+</div>
+
+<style>
+  .cs-root {
+    display: flex;
+    flex-direction: column;
+    gap: 1.15rem;
+  }
+
+  .cs-overview {
+    border: 1px solid var(--color-border);
+    border-radius: 10px;
+    background: var(--color-card-bg);
+    padding: 0.95rem 1.05rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.8rem;
+  }
+
+  .cs-overview-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.5rem 1rem;
+  }
+
+  .cs-overview-head h3 {
+    font-size: 0.98rem;
+    font-weight: 650;
+    color: var(--color-text);
+    margin-bottom: 0.15rem;
+  }
+
+  .cs-sub {
+    font-size: 0.78rem;
+    color: var(--color-text-secondary);
+  }
+
+  .cs-year-totals {
+    display: flex;
+    gap: 0.75rem;
+    font-size: 0.78rem;
+    color: var(--color-text-muted);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .cs-year-totals strong {
+    color: var(--color-text);
+    font-weight: 650;
+  }
+
+  .cs-bars-scroll {
+    overflow-x: auto;
+    padding-bottom: 0.15rem;
+  }
+
+  .cs-bars {
+    display: grid;
+    grid-template-columns: repeat(36, minmax(16px, 1fr));
+    gap: 3px;
+    min-width: 680px;
+    align-items: end;
+  }
+
+  .cs-month-col {
+    appearance: none;
+    border: none;
+    background: transparent;
+    padding: 0.15rem 1px;
+    border-radius: 5px;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
+    font-family: inherit;
+    position: relative;
+    transition: background-color 0.12s ease;
+  }
+
+  .cs-month-col.is-jan {
+    border-left: 1px dashed var(--color-rule);
+    border-radius: 0 5px 5px 0;
+  }
+
+  .cs-month-col:hover {
+    background: var(--color-surface-elevated);
+  }
+
+  .cs-month-col.is-selected {
+    background: color-mix(in srgb, var(--color-text) 10%, transparent);
+  }
+
+  .cs-month-col.is-empty {
+    cursor: default;
+  }
+
+  .cs-stack {
+    height: 126px;
+    width: 100%;
+    display: flex;
+    flex-direction: column-reverse;
+    justify-content: flex-start;
+    gap: 2px;
+    padding: 0 1px;
+    border-bottom: 1px solid var(--color-border);
+  }
+
+  .cs-block {
+    display: block;
+    width: 100%;
+    height: 7.5px;
+    border-radius: 2px;
+    background: var(--ink);
+    transition: opacity 0.15s ease;
+  }
+
+  .cs-block.is-limited {
+    background: transparent;
+    border: 1.5px dashed var(--ink);
+  }
+
+  .cs-block.is-dim {
+    opacity: 0.12;
+  }
+
+  .cs-col-axis {
+    height: 15px;
+    line-height: 15px;
+    font-size: 0.66rem;
+    color: var(--color-text-muted);
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .cs-col-axis strong {
+    color: var(--color-text);
+    font-weight: 650;
+  }
+
+  .cs-filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding-top: 0.5rem;
+    border-top: 1px solid var(--color-border);
+  }
+
+  .cs-lab-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.3rem;
+  }
+
+  .cs-lab-pill {
+    appearance: none;
+    border: 1px solid var(--color-border);
+    background: transparent;
+    color: var(--color-text-secondary);
+    font-family: inherit;
+    font-size: 0.76rem;
+    font-weight: 500;
+    padding: 0.24rem 0.6rem;
+    border-radius: 999px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.32rem;
+    transition: all 0.14s ease;
+  }
+
+  .cs-lab-pill:hover {
+    border-color: var(--ink, var(--color-text));
+    color: var(--color-text);
+  }
+
+  .cs-lab-pill.is-active {
+    background: var(--color-text);
+    color: var(--color-bg);
+    border-color: var(--color-text);
+  }
+
+  .cs-lab-pill.is-active .cs-dot {
+    box-shadow: 0 0 0 1.5px var(--color-bg);
+  }
+
+  .cs-clear-month {
+    appearance: none;
+    border: 1px solid var(--color-border);
+    background: var(--color-surface-elevated);
+    color: var(--color-text);
+    font-family: inherit;
+    font-size: 0.75rem;
+    padding: 0.24rem 0.6rem;
+    border-radius: 999px;
+    cursor: pointer;
+  }
+
+  .cs-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--ink);
+    flex: none;
+  }
+
+  .cs-feed {
+    display: flex;
+    flex-direction: column;
+    gap: 0.85rem;
+  }
+
+  .cs-month-group {
+    border: 1px solid var(--color-border);
+    border-radius: 10px;
+    background: var(--color-card-bg);
+    overflow: hidden;
+  }
+
+  .cs-month-group[hidden] {
+    display: none;
+  }
+
+  .cs-month-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 0.58rem 0.95rem;
+    background: var(--color-surface-elevated);
+    border-bottom: 1px solid var(--color-border);
+  }
+
+  .cs-month-title {
+    display: flex;
+    align-items: baseline;
+    gap: 0.6rem;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .cs-month-title h4 {
+    font-size: 0.88rem;
+    font-weight: 650;
+    color: var(--color-text);
+  }
+
+  .cs-release-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+
+  .cs-release-row {
+    display: grid;
+    grid-template-columns: 56px 104px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0.65rem;
+    padding: 0.55rem 0.95rem;
+    border-bottom: 1px solid color-mix(in srgb, var(--color-border) 60%, transparent);
+    font-size: 0.84rem;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .cs-release-row:last-child {
+    border-bottom: none;
+  }
+
+  .cs-release-row[hidden] {
+    display: none;
+  }
+
+  .cs-row-date {
+    font-size: 0.78rem;
+    color: var(--color-text-muted);
+  }
+
+  .cs-row-lab {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.38rem;
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: var(--color-text);
+  }
+
+  .cs-row-model {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.45rem;
+    min-width: 0;
+  }
+
+  .cs-model-text {
+    font-weight: 500;
+    color: var(--color-text);
+  }
+
+  .cs-limited-badge {
+    font-size: 0.69rem;
+    padding: 0.06rem 0.4rem;
+    border-radius: 999px;
+    border: 1px dashed var(--ink);
+    color: var(--color-text-secondary);
+    white-space: nowrap;
+  }
+
+  .cs-row-gap {
+    font-size: 0.75rem;
+    color: var(--color-text-muted);
+    white-space: nowrap;
+  }
+
+  @media (max-width: 680px) {
+    .cs-release-row {
+      grid-template-columns: 48px 88px minmax(0, 1fr);
+      row-gap: 0.25rem;
+    }
+
+    .cs-row-gap {
+      grid-column: 3;
+      justify-self: start;
+      font-size: 0.71rem;
+    }
+  }
+</style>
+
+<script>
+  function initCadenceStream() {
+    const root = document.querySelector<HTMLElement>('[data-cs-root]');
+    if (!root || root.dataset.bound === '1') return;
+    root.dataset.bound = '1';
+
+    const labBtns = [...root.querySelectorAll<HTMLButtonElement>('[data-cs-lab]')];
+    const monthBtns = [...root.querySelectorAll<HTMLButtonElement>('[data-cs-month-btn]')];
+    const blocks = [...root.querySelectorAll<HTMLElement>('[data-cs-block-lab]')];
+    const groups = [...root.querySelectorAll<HTMLElement>('[data-cs-month-group]')];
+    const clearMonthBtn = root.querySelector<HTMLButtonElement>('[data-cs-clear-month]');
+
+    let selectedLab = 'all';
+    let selectedMonth: string | null = null;
+
+    function applyFilter() {
+      for (const b of labBtns) {
+        b.classList.toggle('is-active', b.dataset.csLab === selectedLab);
+      }
+      for (const m of monthBtns) {
+        m.classList.toggle('is-selected', m.dataset.csMonthBtn === selectedMonth);
+      }
+      for (const blk of blocks) {
+        blk.classList.toggle('is-dim', selectedLab !== 'all' && blk.dataset.csBlockLab !== selectedLab);
+      }
+      if (clearMonthBtn) {
+        clearMonthBtn.hidden = selectedMonth === null;
+        if (selectedMonth) clearMonthBtn.textContent = `${selectedMonth} ✕`;
+      }
+
+      for (const g of groups) {
+        const key = g.dataset.csMonthGroup || '';
+        const rows = [...g.querySelectorAll<HTMLElement>('[data-cs-row]')];
+        let visibleCount = 0;
+        for (const r of rows) {
+          const matchLab = selectedLab === 'all' || r.dataset.lab === selectedLab;
+          r.hidden = !matchLab;
+          if (matchLab) visibleCount++;
+        }
+        const matchMonth = selectedMonth === null || key === selectedMonth;
+        g.hidden = !matchMonth || visibleCount === 0;
+      }
+    }
+
+    for (const btn of labBtns) {
+      btn.addEventListener('click', () => {
+        selectedLab = btn.dataset.csLab || 'all';
+        applyFilter();
+      });
+    }
+
+    for (const btn of monthBtns) {
+      if (btn.classList.contains('is-empty')) continue;
+      btn.addEventListener('click', () => {
+        const key = btn.dataset.csMonthBtn || null;
+        selectedMonth = selectedMonth === key ? null : key;
+        applyFilter();
+      });
+    }
+
+    clearMonthBtn?.addEventListener('click', () => {
+      selectedMonth = null;
+      applyFilter();
+    });
+  }
+
+  initCadenceStream();
+  document.addEventListener('astro:page-load', initCadenceStream);
+</script>

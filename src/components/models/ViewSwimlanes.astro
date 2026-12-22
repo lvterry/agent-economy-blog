@@ -1,0 +1,686 @@
+---
+import type { ModelReleaseAnalytics } from '../../lib/model-releases-stats';
+
+interface Props {
+  data: ModelReleaseAnalytics;
+}
+
+const { data } = Astro.props;
+
+const safePayload = JSON.stringify({
+  labs: data.labs.map((l) => ({
+    lab: l.lab,
+    slug: l.slug,
+    cssVar: l.cssVar,
+    total: l.total,
+    avgGapEarly: l.avgGapEarly,
+    avgGap2026: l.avgGap2026,
+    releases: l.releases.map((r) => ({
+      id: r.id,
+      lab: r.lab,
+      date: r.date,
+      shortDate: r.shortDate,
+      models: r.models,
+      shortName: r.shortName,
+      limited: r.limited,
+      daysSincePrev: r.daysSincePrev,
+    })),
+  })),
+}).replace(/</g, '\\u003c');
+---
+
+<div class="sw-root" data-sw-root>
+  <div class="sw-toolbar">
+    <div class="sw-zoom-group" role="group" aria-label="时间范围缩放">
+      <button type="button" class="sw-zoom-btn is-active" data-sw-range="all">全部</button>
+      <button type="button" class="sw-zoom-btn" data-sw-range="2024">2024</button>
+      <button type="button" class="sw-zoom-btn" data-sw-range="2025">2025</button>
+      <button type="button" class="sw-zoom-btn" data-sw-range="2026">2026</button>
+      <button type="button" class="sw-zoom-btn" data-sw-range="2026h2">26 H2</button>
+    </div>
+    <div class="sw-inspector" data-sw-inspector aria-live="polite"></div>
+  </div>
+
+  <div class="sw-board-wrap">
+    <div class="sw-board" data-sw-board>
+      <div class="sw-axis-row">
+        <div class="sw-label-col sw-axis-head"></div>
+        <div class="sw-track-col sw-axis-canvas" data-sw-axis></div>
+      </div>
+
+      <div class="sw-lanes" data-sw-lanes>
+        <div class="sw-scrubber" data-sw-scrubber aria-hidden="true"></div>
+        {data.labs.map((lab) => (
+          <div class="sw-lane-wrap" data-sw-lane-wrap={lab.slug} style={`--ink:${lab.cssVar}`}>
+            <div class="sw-lane-row" data-sw-lane={lab.slug} role="button" tabindex="0" aria-expanded="false">
+              <div class="sw-label-col">
+                <span class="sw-dot-mark" aria-hidden="true"></span>
+                <span class="sw-lab-name">{lab.lab}</span>
+              </div>
+              <div class="sw-track-col sw-track-svg-wrap" data-sw-track={lab.slug}></div>
+            </div>
+            <div class="sw-drawer" data-sw-drawer={lab.slug} hidden></div>
+          </div>
+        ))}
+      </div>
+    </div>
+  </div>
+
+  <script type="application/json" data-sw-data set:html={safePayload}></script>
+</div>
+
+<style>
+  .sw-root {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+  }
+
+  .sw-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.6rem 1rem;
+  }
+
+  .sw-zoom-group {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 0.3rem;
+  }
+
+  .sw-zoom-btn {
+    appearance: none;
+    border: 1px solid var(--color-border);
+    background: transparent;
+    color: var(--color-text-secondary);
+    font-family: inherit;
+    font-size: 0.78rem;
+    font-weight: 500;
+    padding: 0.3rem 0.68rem;
+    border-radius: 999px;
+    cursor: pointer;
+    transition: all 0.15s ease;
+  }
+
+  .sw-zoom-btn:hover {
+    border-color: var(--color-text);
+    color: var(--color-text);
+  }
+
+  .sw-zoom-btn.is-active {
+    background: var(--color-text);
+    color: var(--color-bg);
+    border-color: var(--color-text);
+  }
+
+  .sw-legend-note {
+    font-size: 0.78rem;
+    color: var(--color-text-muted);
+  }
+
+  .sw-inspector {
+    min-height: 1.9rem;
+    font-size: 0.81rem;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.4rem 0.6rem;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .sw-insp-placeholder {
+    color: var(--color-text-secondary);
+  }
+
+  .sw-inspector :global(.sw-insp-pill) {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.12rem 0.5rem;
+    border-radius: 999px;
+    font-size: 0.76rem;
+    font-weight: 600;
+    background: color-mix(in oklch, var(--ink) 16%, transparent);
+    color: var(--color-text);
+  }
+
+  .sw-inspector :global(.sw-insp-dot) {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--ink);
+  }
+
+  .sw-inspector :global(.sw-insp-date) {
+    font-weight: 600;
+    color: var(--color-text);
+  }
+
+  .sw-inspector :global(.sw-insp-model) {
+    color: var(--color-text);
+    font-weight: 500;
+  }
+
+  .sw-inspector :global(.sw-insp-meta) {
+    color: var(--color-text-muted);
+    font-size: 0.76rem;
+  }
+
+  .sw-board-wrap {
+    overflow-x: auto;
+    border: 1px solid var(--color-border);
+    border-radius: 10px;
+    background: var(--color-card-bg);
+  }
+
+  .sw-board {
+    min-width: 760px;
+  }
+
+  .sw-axis-row,
+  .sw-lane-row {
+    display: grid;
+    grid-template-columns: 112px minmax(0, 1fr);
+    align-items: center;
+  }
+
+  .sw-axis-row {
+    border-bottom: 1px solid var(--color-border);
+    background: var(--color-surface-elevated);
+  }
+
+  .sw-axis-head {
+    font-size: 0.73rem;
+    font-weight: 600;
+    color: var(--color-text-muted);
+    padding: 0 0.75rem;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .sw-axis-canvas {
+    position: relative;
+  }
+
+  .sw-axis-canvas :global(svg) {
+    display: block;
+    width: 100%;
+    height: auto;
+    overflow: visible;
+  }
+
+  .sw-lanes {
+    position: relative;
+  }
+
+  .sw-scrubber {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 1px;
+    background: var(--color-text-muted);
+    opacity: 0;
+    pointer-events: none;
+    z-index: 4;
+  }
+
+  .sw-scrubber.is-visible {
+    opacity: 0.55;
+  }
+
+  .sw-lane-wrap {
+    border-bottom: 1px solid var(--color-border);
+  }
+
+  .sw-lane-wrap:last-child {
+    border-bottom: none;
+  }
+
+  .sw-lane-row {
+    min-height: 62px;
+    cursor: pointer;
+    transition: background-color 0.14s ease;
+  }
+
+  .sw-lane-row:hover {
+    background: color-mix(in oklch, var(--ink) 5%, transparent);
+  }
+
+  .sw-lane-row.is-open {
+    background: color-mix(in oklch, var(--ink) 7%, transparent);
+  }
+
+  .sw-label-col {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    padding: 0 0.75rem;
+  }
+
+  .sw-dot-mark {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--ink);
+    flex: none;
+  }
+
+  .sw-lab-name {
+    font-size: 0.86rem;
+    font-weight: 600;
+    color: var(--color-text);
+  }
+
+  .sw-track-svg-wrap {
+    position: relative;
+  }
+
+  .sw-track-svg-wrap :global(svg) {
+    display: block;
+    width: 100%;
+    height: auto;
+    overflow: visible;
+  }
+
+  .sw-drawer {
+    padding: 0.55rem 0.9rem 0.75rem 112px;
+    background: var(--color-surface-elevated);
+    border-top: 1px dashed var(--color-border);
+  }
+
+  .sw-drawer :global(.sw-drawer-grid) {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+  }
+
+  .sw-drawer :global(.sw-drawer-item) {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 0.35rem;
+    padding: 0.2rem 0.5rem;
+    border-radius: 6px;
+    border: 1px solid var(--color-border);
+    background: var(--color-bg);
+    font-size: 0.76rem;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .sw-drawer :global(.sw-drawer-item.is-limited) {
+    border-style: dashed;
+    border-color: var(--ink);
+  }
+
+  .sw-drawer :global(.sw-drawer-date) {
+    color: var(--color-text-muted);
+    font-size: 0.72rem;
+  }
+
+  .sw-drawer :global(.sw-drawer-name) {
+    color: var(--color-text);
+    font-weight: 500;
+  }
+
+  .sw-drawer :global(.sw-drawer-gap) {
+    color: var(--color-text-muted);
+    font-size: 0.7rem;
+  }
+
+  .sw-drawer :global(.sw-drawer-empty) {
+    font-size: 0.78rem;
+    color: var(--color-text-muted);
+  }
+</style>
+
+<script>
+  interface SwRelease {
+    id: string;
+    lab: string;
+    date: string;
+    shortDate: string;
+    models: string;
+    shortName: string;
+    limited: boolean;
+    daysSincePrev: number | null;
+  }
+
+  interface SwLab {
+    lab: string;
+    slug: string;
+    cssVar: string;
+    total: number;
+    avgGapEarly: number | null;
+    avgGap2026: number | null;
+    releases: SwRelease[];
+  }
+
+  const RANGES: Record<string, { start: string; end: string; ticks: Array<{ date: string; label: string; major?: boolean }> }> = {
+    all: {
+      start: '2024-01-01',
+      end: '2026-12-31',
+      ticks: [
+        { date: '2024-01-01', label: '2024', major: true },
+        { date: '2024-07-01', label: '24 H2' },
+        { date: '2025-01-01', label: '2025', major: true },
+        { date: '2025-07-01', label: '25 H2' },
+        { date: '2026-01-01', label: '2026', major: true },
+        { date: '2026-04-01', label: 'Q2' },
+        { date: '2026-07-01', label: 'Q3' },
+        { date: '2026-10-01', label: 'Q4' },
+      ],
+    },
+    '2024': {
+      start: '2024-01-01',
+      end: '2024-12-31',
+      ticks: [1, 3, 5, 7, 9, 11].map((m) => ({
+        date: `2024-${String(m).padStart(2, '0')}-01`,
+        label: `${m}月`,
+        major: m === 1 || m === 7,
+      })),
+    },
+    '2025': {
+      start: '2025-01-01',
+      end: '2025-12-31',
+      ticks: [1, 3, 5, 7, 9, 11].map((m) => ({
+        date: `2025-${String(m).padStart(2, '0')}-01`,
+        label: `${m}月`,
+        major: m === 1 || m === 7,
+      })),
+    },
+    '2026': {
+      start: '2026-01-01',
+      end: '2026-12-31',
+      ticks: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((m) => ({
+        date: `2026-${String(m).padStart(2, '0')}-01`,
+        label: `${m}月`,
+        major: m % 3 === 1,
+      })),
+    },
+    '2026h2': {
+      start: '2026-07-01',
+      end: '2026-12-31',
+      ticks: [7, 8, 9, 10, 11, 12].map((m) => ({
+        date: `2026-${String(m).padStart(2, '0')}-01`,
+        label: `2026年${m}月`,
+        major: true,
+      })),
+    },
+  };
+
+  function parseUtc(d: string) {
+    const [y, m, day] = d.split('-').map(Number);
+    return Date.UTC(y, m - 1, day);
+  }
+
+  function escapeHtml(s: string) {
+    return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+
+  function initSwimlanes() {
+    const root = document.querySelector<HTMLElement>('[data-sw-root]');
+    if (!root || root.dataset.bound === '1') return;
+    root.dataset.bound = '1';
+
+    const dataEl = root.querySelector<HTMLScriptElement>('[data-sw-data]');
+    const axisEl = root.querySelector<HTMLElement>('[data-sw-axis]');
+    const lanesEl = root.querySelector<HTMLElement>('[data-sw-lanes]');
+    const scrubberEl = root.querySelector<HTMLElement>('[data-sw-scrubber]');
+    const inspectorEl = root.querySelector<HTMLElement>('[data-sw-inspector]');
+    if (!dataEl || !axisEl || !lanesEl || !scrubberEl || !inspectorEl) return;
+
+    const payload: { labs: SwLab[] } = JSON.parse(dataEl.textContent || '{"labs":[]}');
+    const SVG_NS = 'http://www.w3.org/2000/svg';
+    const VIEW_W = 960;
+    const VIEW_H = 66;
+    const PAD_X = 16;
+    const TRACK_W = VIEW_W - PAD_X * 2;
+    const MID_Y = 34;
+
+    let activeRangeKey = 'all';
+    const openDrawers = new Set<string>();
+
+    function render() {
+      const cfg = RANGES[activeRangeKey] || RANGES.all;
+      const startMs = parseUtc(cfg.start);
+      const endMs = parseUtc(cfg.end);
+      const span = endMs - startMs;
+
+      const xForDate = (date: string) => {
+        const ratio = (parseUtc(date) - startMs) / span;
+        return PAD_X + ratio * TRACK_W;
+      };
+
+      // Render top axis SVG (matching exact VIEW_W coordinate space of every lane)
+      const axisSvg = document.createElementNS(SVG_NS, 'svg');
+      axisSvg.setAttribute('viewBox', `0 0 ${VIEW_W} 32`);
+      for (const t of cfg.ticks) {
+        const x = xForDate(t.date);
+        const text = document.createElementNS(SVG_NS, 'text');
+        text.setAttribute('x', String(x + 4));
+        text.setAttribute('y', '20');
+        text.setAttribute('fill', t.major ? 'var(--color-text)' : 'var(--color-text-muted)');
+        text.setAttribute('font-size', t.major ? '12' : '11');
+        text.setAttribute('font-weight', t.major ? '600' : '400');
+        text.textContent = t.label;
+        axisSvg.appendChild(text);
+
+        const tick = document.createElementNS(SVG_NS, 'line');
+        tick.setAttribute('x1', String(x));
+        tick.setAttribute('x2', String(x));
+        tick.setAttribute('y1', '24');
+        tick.setAttribute('y2', '32');
+        tick.setAttribute('stroke', 'var(--color-rule)');
+        tick.setAttribute('stroke-width', '1');
+        axisSvg.appendChild(tick);
+      }
+      axisEl!.replaceChildren(axisSvg);
+
+      // Render each lab lane
+      for (const lab of payload.labs) {
+        const trackHost = root!.querySelector<HTMLElement>(`[data-sw-track="${lab.slug}"]`);
+        const drawerHost = root!.querySelector<HTMLElement>(`[data-sw-drawer="${lab.slug}"]`);
+        if (!trackHost || !drawerHost) continue;
+
+        const visible = lab.releases.filter((r) => {
+          const ms = parseUtc(r.date);
+          return ms >= startMs && ms <= endMs;
+        });
+
+        const svg = document.createElementNS(SVG_NS, 'svg');
+        svg.setAttribute('viewBox', `0 0 ${VIEW_W} ${VIEW_H}`);
+
+        // Subtle vertical gridlines matching ticks
+        for (const t of cfg.ticks) {
+          const x = xForDate(t.date);
+          const gl = document.createElementNS(SVG_NS, 'line');
+          gl.setAttribute('x1', String(x));
+          gl.setAttribute('x2', String(x));
+          gl.setAttribute('y1', '0');
+          gl.setAttribute('y2', String(VIEW_H));
+          gl.setAttribute('stroke', t.major ? 'var(--color-border)' : 'color-mix(in srgb, var(--color-border) 55%, transparent)');
+          gl.setAttribute('stroke-width', '1');
+          svg.appendChild(gl);
+        }
+
+        // Base hairline track
+        const base = document.createElementNS(SVG_NS, 'line');
+        base.setAttribute('x1', String(PAD_X));
+        base.setAttribute('x2', String(VIEW_W - PAD_X));
+        base.setAttribute('y1', String(MID_Y));
+        base.setAttribute('y2', String(MID_Y));
+        base.setAttribute('stroke', 'var(--color-border)');
+        base.setAttribute('stroke-width', '1');
+        svg.appendChild(base);
+
+        // Cadence interval ribbons connecting consecutive visible releases
+        for (let i = 1; i < visible.length; i++) {
+          const prev = visible[i - 1];
+          const curr = visible[i];
+          const x1 = xForDate(prev.date);
+          const x2 = xForDate(curr.date);
+          const gap = curr.daysSincePrev ?? 90;
+          const speed = Math.max(0, Math.min(1, 1 - (gap - 10) / 140));
+          const strokeW = (1.5 + speed * 5.5).toFixed(2);
+          const opacity = (0.14 + speed * 0.34).toFixed(2);
+          const seg = document.createElementNS(SVG_NS, 'line');
+          seg.setAttribute('x1', x1.toFixed(2));
+          seg.setAttribute('x2', x2.toFixed(2));
+          seg.setAttribute('y1', String(MID_Y));
+          seg.setAttribute('y2', String(MID_Y));
+          seg.setAttribute('stroke', lab.cssVar);
+          seg.setAttribute('stroke-width', strokeW);
+          seg.setAttribute('stroke-opacity', opacity);
+          seg.setAttribute('stroke-linecap', 'round');
+          svg.appendChild(seg);
+        }
+
+        // Greedy non-overlapping top/bottom inline labels
+        const topLastRight = { x: -100 };
+        const botLastRight = { x: -100 };
+
+        for (const r of visible) {
+          const cx = xForDate(r.date);
+          const g = document.createElementNS(SVG_NS, 'g');
+          g.style.cursor = 'pointer';
+
+          const labelText = r.shortName.length > 18 ? `${r.shortName.slice(0, 17)}…` : r.shortName;
+          const estW = labelText.length * 6.8 + 14;
+          const clampedX = Math.max(PAD_X + estW / 2, Math.min(VIEW_W - PAD_X - estW / 2, cx));
+          const leftEdge = clampedX - estW / 2;
+          const rightEdge = clampedX + estW / 2;
+
+          // Place label alternating top/bottom strictly after clamping so labels never touch
+          let labelY: number | null = null;
+          if (leftEdge > topLastRight.x + 8) {
+            labelY = 15;
+            topLastRight.x = rightEdge;
+          } else if (leftEdge > botLastRight.x + 8) {
+            labelY = 58;
+            botLastRight.x = rightEdge;
+          }
+
+          if (labelY !== null) {
+            const txt = document.createElementNS(SVG_NS, 'text');
+            txt.setAttribute('x', clampedX.toFixed(1));
+            txt.setAttribute('y', String(labelY));
+            txt.setAttribute('text-anchor', 'middle');
+            txt.setAttribute('font-size', '10.5');
+            txt.setAttribute('fill', 'var(--color-text-secondary)');
+            txt.textContent = labelText;
+            g.appendChild(txt);
+          }
+
+          const hit = document.createElementNS(SVG_NS, 'circle');
+          hit.setAttribute('cx', cx.toFixed(2));
+          hit.setAttribute('cy', String(MID_Y));
+          hit.setAttribute('r', '10');
+          hit.setAttribute('fill', 'transparent');
+          g.appendChild(hit);
+
+          const dot = document.createElementNS(SVG_NS, 'circle');
+          dot.setAttribute('cx', cx.toFixed(2));
+          dot.setAttribute('cy', String(MID_Y));
+          dot.setAttribute('r', r.limited ? '4.8' : '4.6');
+          dot.setAttribute('fill', r.limited ? 'var(--color-bg)' : lab.cssVar);
+          dot.setAttribute('stroke', r.limited ? lab.cssVar : 'var(--color-bg)');
+          dot.setAttribute('stroke-width', r.limited ? '1.8' : '1.4');
+          if (r.limited) dot.setAttribute('stroke-dasharray', '2.3 1.8');
+          g.appendChild(dot);
+
+          g.addEventListener('pointerenter', () => {
+            dot.setAttribute('r', '6.6');
+            const gapStr = r.daysSincePrev !== null ? `+${r.daysSincePrev}天` : '';
+            const limStr = r.limited ? ' · 有限' : '';
+            inspectorEl!.innerHTML = `
+              <span class="sw-insp-pill" style="--ink:${lab.cssVar}">
+                <span class="sw-insp-dot"></span>${lab.lab}
+              </span>
+              <span class="sw-insp-date">${r.date}</span>
+              <span class="sw-insp-model">${escapeHtml(r.shortName)}</span>
+              ${gapStr || limStr ? `<span class="sw-insp-meta">${gapStr}${limStr}</span>` : ''}
+            `;
+          });
+          g.addEventListener('pointerleave', () => {
+            dot.setAttribute('r', r.limited ? '4.8' : '4.6');
+          });
+
+          svg.appendChild(g);
+        }
+
+        trackHost.replaceChildren(svg);
+
+        // Update drawer contents
+        if (visible.length === 0) {
+          drawerHost.innerHTML = `<span class="sw-drawer-empty">—</span>`;
+        } else {
+          const itemsHtml = [...visible]
+            .reverse()
+            .map((r) => {
+              const gap = r.daysSincePrev !== null ? `<span class="sw-drawer-gap">+${r.daysSincePrev}天</span>` : '';
+              return `<span class="sw-drawer-item${r.limited ? ' is-limited' : ''}" style="--ink:${lab.cssVar}"><span class="sw-drawer-date">${r.date}</span><span class="sw-drawer-name">${escapeHtml(r.models)}</span>${gap}</span>`;
+            })
+            .join('');
+          drawerHost.innerHTML = `<div class="sw-drawer-grid">${itemsHtml}</div>`;
+        }
+        drawerHost.hidden = !openDrawers.has(lab.slug);
+      }
+    }
+
+    // Bind range switcher
+    for (const btn of root.querySelectorAll<HTMLButtonElement>('[data-sw-range]')) {
+      btn.addEventListener('click', () => {
+        activeRangeKey = btn.dataset.swRange || 'all';
+        for (const b of root.querySelectorAll<HTMLButtonElement>('[data-sw-range]')) {
+          b.classList.toggle('is-active', b === btn);
+        }
+        render();
+      });
+    }
+
+    // Bind lane drawer toggle
+    for (const row of root.querySelectorAll<HTMLElement>('[data-sw-lane]')) {
+      const slug = row.dataset.swLane || '';
+      const toggle = () => {
+        if (openDrawers.has(slug)) openDrawers.delete(slug);
+        else openDrawers.add(slug);
+        row.classList.toggle('is-open', openDrawers.has(slug));
+        row.setAttribute('aria-expanded', openDrawers.has(slug) ? 'true' : 'false');
+        const drawer = root.querySelector<HTMLElement>(`[data-sw-drawer="${slug}"]`);
+        if (drawer) drawer.hidden = !openDrawers.has(slug);
+      };
+      row.addEventListener('click', toggle);
+      row.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          toggle();
+        }
+      });
+    }
+
+    // Vertical scrubber across all swimlanes
+    lanesEl.addEventListener('pointermove', (event) => {
+      if (event.pointerType === 'touch') return;
+      const firstTrack = root.querySelector<HTMLElement>('[data-sw-track]');
+      if (!firstTrack) return;
+      const trackRect = firstTrack.getBoundingClientRect();
+      const lanesRect = lanesEl.getBoundingClientRect();
+      if (event.clientX < trackRect.left || event.clientX > trackRect.right) {
+        scrubberEl.classList.remove('is-visible');
+        return;
+      }
+      scrubberEl.style.left = `${(event.clientX - lanesRect.left).toFixed(1)}px`;
+      scrubberEl.classList.add('is-visible');
+    });
+
+    lanesEl.addEventListener('pointerleave', () => {
+      scrubberEl.classList.remove('is-visible');
+    });
+
+    render();
+  }
+
+  initSwimlanes();
+  document.addEventListener('astro:page-load', initSwimlanes);
+</script>
