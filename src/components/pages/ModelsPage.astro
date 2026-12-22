@@ -8,10 +8,10 @@ import ViewCadenceStream from '../models/ViewCadenceStream.astro';
 const data = buildModelReleaseAnalytics();
 
 const views = [
-  { id: 'small-multiples', label: '小多图' },
-  { id: 'swimlanes', label: '水平泳道' },
-  { id: 'cadence', label: '节奏曲线' },
-  { id: 'stream', label: '编年流' },
+  { id: 'small-multiples', label: '按公司' },
+  { id: 'swimlanes', label: '时间线' },
+  { id: 'cadence', label: '发版趋势' },
+  { id: 'stream', label: '按月份' },
 ] as const;
 
 const defaultView = views[0].id;
