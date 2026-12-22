@@ -128,6 +128,7 @@ export const modelReleases: ModelRelease[] = [
   { lab: 'Kimi', date: '2026-07-17', models: 'Kimi K3' },
   { lab: 'Kimi', date: '2026-09-11', models: 'Kimi K2.8 Preview' },
   { lab: 'Kimi', date: '2026-10-15', models: 'Kimi K3.1 Pro' },
+  { lab: 'Kimi', date: '2026-12-22', models: 'Kimi K3.2 Flash' },
 
   { lab: 'DeepSeek', date: '2024-12-26', models: 'DeepSeek V3' },
   { lab: 'DeepSeek', date: '2025-01-20', models: 'DeepSeek R1' },
