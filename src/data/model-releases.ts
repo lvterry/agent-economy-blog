@@ -94,6 +94,7 @@ export const modelReleases: ModelRelease[] = [
   { lab: 'xAI', date: '2026-07-21', models: 'Grok 4.5' },
   { lab: 'xAI', date: '2026-08-25', models: 'Grok 4.6' },
   { lab: 'xAI', date: '2026-09-09', models: 'Grok 4.7' },
+  { lab: 'xAI', date: '2026-12-31', models: 'Grok 5 Beta（有限访问）', limited: true },
 
   { lab: 'Meta', date: '2024-04-18', models: 'Llama 3' },
   { lab: 'Meta', date: '2024-07-23', models: 'Llama 3.1' },
